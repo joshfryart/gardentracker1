@@ -43,9 +43,12 @@ export function buildAlarms({ reminders = [], plants = [], beds = [], hour = 8, 
     let day = r.nextDue;
     if (r.snoozedUntil && r.snoozedUntil > day) day = r.snoozedUntil;
     if (day < firstMorning) day = firstMorning;
+    const add = (d) => { if (d > last) return; if (!byDay.has(d)) byDay.set(d, []); if (!byDay.get(d).includes(r)) byDay.get(d).push(r); };
     for (; day <= last; day = addDays(day, step)) {
-      if (!byDay.has(day)) byDay.set(day, []);
-      byDay.get(day).push(r);
+      add(day);
+      // Not done yet? Mention it again the next morning (the store reschedules as soon as it is marked done,
+      // so this only fires when the job really was missed). Daily jobs are already in tomorrow's list.
+      if (step >= 2) add(addDays(day, 1));
     }
   }
   const out = [];
