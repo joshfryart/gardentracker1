@@ -26,6 +26,7 @@ export async function render(root, params) {
     // settings: false    hide the Settings icon (default: shown on the four tabs)
     // mounted(root) {}   runs after root is in the document (measure, focus, scroll)
     // unmount() {}       runs before the next render replaces you (revoke object URLs here)
+    // onBack() {}        Back asks you first; return true if you used it (see "Back" below)
   };
 }
 ```
@@ -35,6 +36,16 @@ Rules that matter:
 - `render` runs again after every data change (store emits `change`) and when the day or theme changes. Scroll position is kept. Keep `render` idempotent; keep UI-only state (selected year, filter) in a module variable or in the hash query.
 - Do not listen for `change` on `window` yourself for inputs: form controls bubble a native `change` there. The shell only reacts when `event.target === window`.
 - Navigation: plain links `<a href="#plant/${id}">` (preferred), or `import { navigate, goBack, rerender } from '../app.js'`. `navigate('#photo/'+id)` pushes; `navigate('#prints', {replace:true})` swaps. Bottom-nav tabs replace rather than push. System Back → `goBack()`: closes a sheet, else steps back, else goes to Today, else lets the app close.
+- **Back** (`goBack()`, the header and lead-photo arrows, Android's system Back) runs in this order: an open sheet closes; else the current screen's `onBack()` is called and, if it returns `true`, Back stops there; else history steps back; else the app goes to Today; else it lets Android close the app. Use `onBack` for a mode inside one screen that Back should leave before it leaves the screen, and nothing else:
+  ```js
+  onBack() {                       // Print picks: leave pick mode first
+    if (!ui.picking) return false; // not in a mode: let Back carry on
+    ui.picking = false; ui.picked.clear(); rerender();
+    return true;
+  }
+  ```
+  It must be synchronous, return `true` only when it changed something he can see, and never open a sheet or ask a question (a hook that throws is skipped). The hook is taken from the latest `render` result, so return it from every render while the mode is on. Sheets need nothing: Back already closes them.
+- A screen turned to gets the class `view--enter` (a 160ms settle); a re-render does not, so nothing flickers after a data change. Don't add entrance animations of your own to rows or tiles: they would replay on every re-render. To play something once after an action, use the `fresh` pattern (`stamp(…, {fresh:true})`, `starFresh(id)`).
 - A screen whose module is missing or throws shows a calm paper note; the rest of the app keeps running.
 - Never put user text into HTML without `html```/`esc()`.
 
@@ -118,7 +129,7 @@ Nothing below 13px. Courier Prime (`--mono`) is for dates, counts and intervals 
 </div>
 ```
 
-**Star** `starButton(on, {label, id, large})` → `<button class="star" data-star="ID" aria-pressed>`, 48px hit area. On = gold foil tilted 8°; off = dashed outline, upright. You handle the click (delegate on `[data-star]`), write the photo, and `snack('Starred for printing.', {undo})`.
+**Star** `starButton(on, {label, id, large})` → `<button class="star" data-star="ID" aria-pressed>`, 48px hit area. On = gold foil tilted 8°; off = dashed outline, upright. You handle the click (delegate on `[data-star]`), write the photo, and `snack('Starred for printing.', {undo})`; `photos.js` `starClick` does all of that, and calls `starFresh(id)` so the sticker presses on once in the next render.
 
 **Buttons** (all 48px min) `.btn` + one of `--primary` (indigo fill) · `--secondary` (paper, faded border) · `--water` (verdigris outline; "Watered") · `--danger` (rust outline) · `--quiet` (indigo text button, paper only) · `--plain` (bare, for icon buttons on kraft). Square icon buttons: `.btn.btn--icon` + `--done` / `--snooze` / `--float` / `--plain`, always with `aria-label`. `.btn--block` full width. Button text names the action; no arrows, no exclamation marks.
 
@@ -136,7 +147,11 @@ Nothing below 13px. Courier Prime (`--mono`) is for dates, counts and intervals 
 ```
 Inputs are 16px, 48px tall; `textarea.input` grows. Errors: `<span class="field__error">` (rust, with words) and `aria-invalid="true"` on the input.
 
-**Empty state** `emptyState({title:'No picks yet.', text:'Star a photo on any plant page.', actions: html`<a class="btn btn--primary" href="#plants">Go to plants</a>`})`.
+**Photos while they load** a real `<img class="print__img">` or `<img class="thumb">` shows blank print paper (`--rule`) until it decodes; the green `--photo-ground` is only for the drawn `flowerArt` placeholder. The one-photo page lays the full picture over its thumb (`style="background-image:url(thumb)"`), so there is something to see at once.
+
+**Stamped text** `.date`, `.stamp` and `.count` pull their words together (`word-spacing`), because Courier's space is a whole character wide. Put new Courier text in one of those classes instead of setting `font-family:var(--mono)` by hand.
+
+**Empty state** (a blank tag, punched at the top) `emptyState({title:'No picks yet.', text:'Star a photo on any plant page.', actions: html`<a class="btn btn--primary" href="#plants">Go to plants</a>`})`.
 
 **Shell pieces you don't build:** bottom nav, FAB (from `render`'s return), header, sheet and snackbar layers. The view already has 16px side margins and leaves room under the last row for the FAB.
 
@@ -161,6 +176,7 @@ Inputs are 16px, 48px tall; `textarea.input` grows. Errors: `<span class="field_
 | `menuSheet({title, items:[{label, icon, value, danger}]})` | overflow menu; resolves value or `null` |
 | `snack(text, {undo})` | snackbar above the nav; `undo` is a function |
 | `sheetOpen()` · `closeSheet()` | used by Back handling |
+| `starFresh(id)` | the star for that photo presses on once in the next render (call right after starring) |
 | `starButton` · `stamp` · `bloomStrip` · `stripLegend` · `flowerArt` · `emptyState` · `markColors` · `contrast` · `isDark` | component builders described above |
 
 ```js
@@ -196,7 +212,7 @@ Records are as in TEAM.md. All functions are async. Every write emits one coales
 | `doneOn(date = today())` | done-log entries of that local day, newest first (for "Watered 7:40 am") |
 | `remindersFor('plant'|'bed', id)` · `newReminder({kind, target, everyDays, nextDue})` | |
 | `deletePlant(id)` · `deletePhoto(id)` · `deleteBed(id, moveToBedId)` | cascading deletes; use these, not `del`, for those three |
-| `exportAll({photos})` · `exportChunks()` · `importAll(objOrJson, {replace})` | backup; `importAll` throws a readable `Error` for a wrong file and resolves counts per store |
+| `exportAll({photos})` · `exportChunks()` · `importAll(objOrJsonOrFile, {replace})` · `checkBackup(file, {onProgress})` · `restoreBackup(file, info, {replace, onProgress})` | backup and restore; restore reads a File in slices (pass 1 checks and counts, pass 2 writes, all or nothing); errors are `BackupError` with `.kind` (foreign, damaged, newer, photo, read, changed) |
 | `loadExample()` · `clearExample()` | sample garden in / out (setting `exampleLoaded`) |
 
 ```js

@@ -376,7 +376,7 @@ export async function render(root, params) {
   let statusTitle = '';
   if (facts.state === 'open') {
     statusTitle = facts.day === 1 ? 'In bloom, opened today' : `In bloom, day ${facts.day}`;
-    action = facts.rec.peak ? (facts.rec.peak === T ? null : { label: 'Mark end', field: 'end' }) : { label: 'Mark peak', field: 'peak' };
+    action = facts.rec.peak ? { label: 'Mark end', field: 'end' } : { label: 'Mark peak', field: 'peak' }; // also on the peak day itself: a storm can end it by evening
     if (facts.rec.peak === T) statusTitle = `At its peak, day ${facts.day}`;
   } else if (facts.state === 'past') {
     statusTitle = `Past peak, day ${facts.day}`;
@@ -485,11 +485,14 @@ export async function render(root, params) {
       ${water && !watered ? html`<button type="button" class="btn btn--water" data-watered="${water.id}">${icon('drop', { size: 'md' })}Watered</button>` : ''}
     </div>
     ${tags.length ? html`<div class="tags ui1-tags">${tags}</div>` : ''}
-    <button type="button" class="btn btn--plain ui1-add-rem" data-act="add-rem">${icon('plus', { size: 'md' })}${rems.length ? 'Add reminder' : 'Add a care reminder'}</button>
+    <div class="ui1-care-add">
+      <button type="button" class="btn btn--plain ui1-add-rem" data-act="add-rem">${icon('plus', { size: 'md' })}${rems.length ? 'Add reminder' : 'Add a care reminder'}</button>
+      ${plant.notes ? '' : html`<button type="button" class="btn btn--plain ui1-add-rem" data-act="edit">${icon('edit', { size: 'md' })}Add a care note</button>`}
+    </div>
 
     ${plant.notes
       ? html`<div class="label label--pad tilt-r ui1-note"><p>${plant.notes}</p><button type="button" class="btn btn--icon btn--plain ui1-note__edit" data-act="edit" aria-label="Edit care notes">${icon('edit', { size: 'md' })}</button></div>`
-      : html`<button type="button" class="btn btn--quiet ui1-note-add" data-act="edit">${icon('edit', { size: 'md' })}Add a care note</button>`}
+      : ''}
 
     <h2 class="section">Bloom history</h2>
     ${history.length

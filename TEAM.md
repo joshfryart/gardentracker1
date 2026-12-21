@@ -50,7 +50,7 @@ Each screen module exports `async function render(root, params)` that fills `roo
 - `settings`: {key, value}  keys: reminderHour (default 8), updateToken, lastBackup, exampleLoaded, notifyAsked
 API (all async): `all(store)`, `get(store,id)`, `put(store,obj)` (adds id via crypto.randomUUID if missing, sets updated), `del(store,id)`,
 `byIndex(store,index,value)`, `setting(key, fallback)`, `setSetting(key,value)`, `exportAll()` → JSON-able object incl. photos as base64,
-`importAll(obj, {replace})`, `loadExample()`, `clearExample()`. Indexes: plants.bedId, reminders.nextDue, blooms.plantId, photos.plantId, photos.starred.
+`importAll(objOrJsonOrFile, {replace})`, `checkBackup(file)` + `restoreBackup(file, info, {replace})` (restore read in 4 MB slices; errors are `BackupError` with `.kind`), `loadExample()`, `clearExample()`. Indexes: plants.bedId, reminders.nextDue, blooms.plantId, photos.plantId, photos.starred.
 Helpers on top (store.js): `dueReminders(dateStr)` (nextDue <= date and not snoozed past date), `markDone(reminderId)` (logs done, sets lastDone, nextDue = today + everyDays), `snooze(reminderId, days=1)`, `undoDone(doneId)`.
 After any reminder change, store calls `bridge.scheduleReminders()` which hands the native side the list of upcoming alarms.
 

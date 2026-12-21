@@ -35,6 +35,9 @@ a{color:var(--indigo)}
 #app.no-header #view{padding-top:env(safe-area-inset-top,0px)}
 #app.has-fab #view{padding-bottom:calc(var(--fab-h) + 36px)}   /* the FAB stays clear of the last row */
 .view{display:block;min-height:100%}
+/* a page turned to (not a re-render after a data change) settles onto the bench */
+.view--enter{animation:view-in 160ms var(--ease) both}
+@keyframes view-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 /* ============ type helpers ============ */
 .title{font:var(--t-title)}
@@ -44,6 +47,8 @@ a{color:var(--indigo)}
 .lede{font:var(--t-body);margin-top:2px}             /* the plain summary line under a title; ink on kraft */
 .meta{font:var(--t-label);font-weight:400;color:var(--faded)}   /* paper only */
 .label-text{font:var(--t-label)}
+/* Courier's space is a whole character wide, so "Fri Jul 24" reads as three loose words. Stamped text sets it tighter. */
+.date,.stamp,.count{word-spacing:-.24em}
 .date{font:var(--t-stamp);color:var(--indigo);white-space:nowrap}   /* inline stamped date */
 .date--ink{color:inherit;font-size:15px}
 .count{font:var(--t-count)}
@@ -78,6 +83,8 @@ a.row,button.row{width:100%;border:0;background:none;text-align:left;text-decora
 .row--link{padding:7px 14px 7px 7px;min-height:62px}                /* row led by a 48px thumb */
 .row--link:active,a.row:active,button.row:active{background:var(--press)}
 .thumb{width:48px;height:48px;flex:none;object-fit:cover;background:var(--photo-ground)}
+/* a real photo still decoding shows blank print paper, not the drawn flower's green */
+img.thumb,img.print__img{background-color:var(--rule)}
 .group-title{font:var(--t-section);margin:var(--s4) 0 var(--s2)}     /* bed name over its rows */
 
 /* ============ reminder tag, with punched hole ============ */
@@ -141,6 +148,8 @@ a.print:active{background-image:linear-gradient(var(--press),var(--press))}
 .star[aria-pressed="true"] svg{transform:rotate(8deg)}
 .star[aria-pressed="true"] path{fill:var(--gold);stroke:var(--star-edge);stroke-dasharray:none}
 .star:active svg{transform:scale(.9)}
+.star--fresh svg{animation:star-stick 200ms var(--ease) both}        /* the sticker pressed on, once */
+@keyframes star-stick{from{transform:rotate(8deg) scale(1.5)}to{transform:rotate(8deg) scale(1)}}
 
 /* ============ buttons ============ */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);flex:none;
@@ -277,7 +286,9 @@ select.input{padding-right:8px}
 .snack__undo:active{opacity:.7}
 
 /* ============ empty state ============ */
-.empty{margin-top:var(--s4);padding:var(--s5) var(--s4);background:var(--paper);border-radius:var(--r-paper);box-shadow:var(--edge)}
+/* a blank tag: punched at the top like the sheets, waiting to be written on */
+.empty{position:relative;margin-top:var(--s4);padding:30px var(--s4) var(--s5);background:var(--paper);border-radius:var(--r-paper);box-shadow:var(--edge)}
+.empty::before{content:"";position:absolute;left:50%;top:10px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--hole)}
 .empty__title{font:var(--t-row)}
 .empty__text{margin-top:4px;font:var(--t-body);color:var(--faded);max-width:34em}
 .empty__actions{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:var(--s4)}

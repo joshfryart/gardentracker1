@@ -77,11 +77,11 @@ export async function render(root) {
       return html`<section class="ui1-bed" data-group>
         <div class="ui1-bed__head">
           <h2 class="group-title">${bed ? bed.name : 'No bed'}</h2>
-          <span class="count ui1-bed__count" aria-label="${ps.length} plants">${ps.length}</span>
-          ${bed ? html`<button type="button" class="btn btn--plain ui1-bed__care" data-bed-care="${bed.id}" aria-label="Add a care reminder for all of ${bed.name}">${icon('can', { size: 'md' })}<span>Bed care</span></button>` : ''}
+          ${ps.length ? html`<span class="count ui1-bed__count" aria-label="${ps.length} ${ps.length === 1 ? 'plant' : 'plants'}">${ps.length}</span>` : ''}
+          ${bed && (ps.length || tags.length) ? html`<button type="button" class="btn btn--plain ui1-bed__care" data-bed-care="${bed.id}" aria-label="Add a care reminder for all of ${bed.name}">${icon('can', { size: 'md' })}<span>Bed care</span></button>` : ''}
         </div>
         ${ps.length ? html`<ul class="label rows">${ps.map(plantRow)}</ul>`
-          : html`<div class="label label--pad ui1-bed__empty"><p>Nothing planted here yet.</p><button type="button" class="btn btn--quiet" data-add-to="${bed.id}">${icon('plus', { size: 'md' })}Add a plant here</button></div>`}
+          : html`<button type="button" class="ui1-bed__slot" data-add-to="${bed.id}" aria-label="Nothing planted in ${bed.name} yet. Add a plant here">${icon('plus', { size: 'md' })}<span>Add a plant here</span></button>`}
         ${tags.length ? html`<div class="tags ui1-bed__tags">${tags}</div>` : ''}
       </section>`;
     })}

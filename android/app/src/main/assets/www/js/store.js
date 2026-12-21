@@ -291,13 +291,6 @@ async function blobToB64(blob) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
-function b64ToBlob(b64, type = 'image/jpeg') {
-  if (!b64) return null;
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type });
-}
 async function blobRowOut(row) {
   return { id: row.id, full: await blobToB64(row.full), thumb: await blobToB64(row.thumb), fullType: row.full?.type || 'image/jpeg', thumbType: row.thumb?.type || 'image/jpeg' };
 }
@@ -340,60 +333,336 @@ export async function* exportChunks({ photos = true } = {}) {
   }
   yield ']}';
 }
-/**
- * Restore a backup object (or its JSON text). { replace:true } empties the garden first; otherwise records merge by id
- * (the backup wins). Resolves counts per store, e.g. { plants: 10, photos: 42, … }. Throws on a file that is not a backup.
+/*
+ * Restore reads a backup file in slices and handles one record or one photo at a time, so a garden with hundreds of
+ * megabytes of photos never has to fit in memory (a WebView cannot even make a string past ~500 MB).
+ *
+ *   const info = await checkBackup(file);              // pass 1: reads it all, changes nothing, throws BackupError
+ *   … show info.counts / info.exported, ask …
+ *   const counts = await restoreBackup(file, info, { replace: true });   // pass 2
+ *
+ * Pass 2 writes the photos first, next to the garden that is there now, then swaps every record over in one
+ * transaction. If anything fails on the way (file changed, phone full) the photos it added are taken out again and
+ * the garden is as it was. importAll() still takes a backup object or its JSON text, and now also a File/Blob.
  */
-export async function importAll(obj, { replace = false } = {}) {
-  const data = typeof obj === 'string' ? JSON.parse(obj) : obj;
-  if (!data || data.app !== 'garden-journal' || !Array.isArray(data.plants)) throw new Error('That file is not a Garden Journal backup.');
-  if (Number(data.version) > DB_VERSION) throw new Error('That backup comes from a newer version of the app.');
-  // check every photo before anything is cleared, so a damaged file never leaves a half-restored garden
-  const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
-  const okB64 = (v) => v == null || (typeof v === 'string' && v.length % 4 === 0 && B64.test(v));
-  if (data.blobs != null && !Array.isArray(data.blobs)) throw new Error('That backup is damaged. Nothing was changed.');
-  for (const b of Array.isArray(data.blobs) ? data.blobs : []) {
-    if (b && b.id && !(okB64(b.full) && okB64(b.thumb))) throw new Error('A photo in that backup is damaged, so nothing was changed.');
+
+/** A backup that cannot be restored. kind: 'foreign' | 'damaged' | 'newer' | 'photo' | 'read' | 'changed' | 'space'. */
+export class BackupError extends Error {
+  constructor(kind, message) { super(message); this.name = 'BackupError'; this.kind = kind; }
+}
+const BACKUP_MSG = {
+  foreign: 'That file is not a Garden Journal backup.',
+  damaged: 'That backup is damaged (cut short or edited), so nothing was changed.',
+  newer: 'That backup comes from a newer version of the app. Update Garden Journal first. Nothing was changed.',
+  photo: 'A photo in that backup is damaged, so nothing was changed.',
+  read: 'The backup file could not be read, so nothing was changed.',
+  changed: 'The backup file changed while it was being restored, so nothing was changed.',
+  space: 'The phone ran out of room for the photos, so nothing was changed. Free some space and try again.',
+};
+const backupError = (kind) => new BackupError(kind, BACKUP_MSG[kind]);
+
+const SLICE = 4 * 1024 * 1024;        // bytes read from the file at a time
+const MAX_VALUE = 96 * 1024 * 1024;   // one record or photo bigger than this is not ours (a photo is a few MB)
+const HEAD_KEYS = new Set(['app', 'version', 'exported']);
+const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const okB64 = (v) => v == null || (typeof v === 'string' && v.length % 4 === 0 && B64.test(v));
+
+/** Byte cursor over a Blob, read SLICE bytes at a time. JSON's structural characters are ASCII, and UTF-8 never
+ *  uses bytes below 0x80 inside a multi-byte character, so the bytes can be scanned without decoding them. */
+class SliceReader {
+  constructor(blob, onBytes) { this.blob = blob; this.size = blob.size; this.off = 0; this.buf = new Uint8Array(0); this.i = 0; this.onBytes = onBytes; }
+  async fill() { // true when buf[i] is a byte; false at the end of the file
+    if (this.i < this.buf.length) return true;
+    const start = this.off + this.buf.length;
+    if (start >= this.size) return false;
+    let ab;
+    try { ab = await this.blob.slice(start, Math.min(this.size, start + SLICE)).arrayBuffer(); } catch { throw backupError('read'); }
+    if (!ab.byteLength) throw backupError('read');
+    this.buf = new Uint8Array(ab); this.off = start; this.i = 0;
+    if (this.onBytes) this.onBytes(start + ab.byteLength, this.size);
+    return true;
   }
-  const db = await open();
-  const counts = {};
-  await batch(async () => {
-    if (replace) {
-      const t = db.transaction(STORES, 'readwrite');
-      for (const s of STORES) if (s !== 'settings') t.objectStore(s).clear();
-      // settings the backup carries start fresh too (else "example loaded" could outlive the example plants);
-      // the update token and last-backup time belong to this phone and stay
-      const st = t.objectStore('settings');
-      st.getAllKeys().onsuccess = (e) => { for (const k of e.target.result) if (!BACKUP_SKIP_SETTINGS.has(k)) st.delete(k); };
-      await txDone(t);
+  async ws() { // skip whitespace; the next byte (not consumed) or -1 at the end
+    for (;;) {
+      if (!(await this.fill())) return -1;
+      const b = this.buf; let i = this.i;
+      while (i < b.length && (b[i] === 0x20 || b[i] === 0x0a || b[i] === 0x0d || b[i] === 0x09)) i++;
+      this.i = i;
+      if (i < b.length) return b[i];
     }
-    for (const s of DATA_STORES) {
-      const rows = Array.isArray(data[s]) ? data[s] : [];
-      const t = db.transaction(s, 'readwrite');
+  }
+  /** Scan one JSON value from here up to (not including) a ',' ']' '}' (or ':' when colon) at its own level.
+   *  keep: return its bytes; otherwise only skip over it. The value itself is checked later by JSON.parse. */
+  async value(keep, colon = false) {
+    const parts = [];
+    let total = 0, depth = 0, inStr = false, bs = 0; // bs: backslashes just before a slice boundary inside a string
+    for (;;) {
+      if (!(await this.fill())) throw new SyntaxError('ends early');
+      const b = this.buf, start = this.i;
+      let i = start, end = -1;
+      while (i < b.length) {
+        if (inStr) { // jump to the next quote; it closes the string unless an odd run of backslashes escapes it
+          const q = b.indexOf(0x22, i);
+          let k = q < 0 ? b.length : q, run = 0;
+          while (k > i && b[k - 1] === 0x5c) { k--; run++; }
+          if (k === i) run += bs;
+          if (q < 0) { bs = run; i = b.length; break; }
+          bs = 0; i = q + 1;
+          if (run % 2 === 0) inStr = false;
+          continue;
+        }
+        const c = b[i];
+        if (c === 0x22) { inStr = true; bs = 0; i++; continue; }
+        if (c === 0x7b || c === 0x5b) { depth++; i++; continue; }
+        if (c === 0x7d || c === 0x5d) { if (!depth) { end = i; break; } depth--; i++; continue; }
+        if (!depth && (c === 0x2c || (colon && c === 0x3a))) { end = i; break; }
+        i++;
+      }
+      const stop = end < 0 ? b.length : end;
+      total += stop - start;
+      if (total > MAX_VALUE) throw new SyntaxError('value too big');
+      if (keep && stop > start) parts.push(b.slice(start, stop));
+      this.i = stop;
+      if (end >= 0) {
+        if (!keep) return null;
+        if (parts.length === 1) return parts[0];
+        const all = new Uint8Array(total);
+        let o = 0;
+        for (const p of parts) { all.set(p, o); o += p.length; }
+        return all;
+      }
+    }
+  }
+}
+const utf8 = () => new TextDecoder('utf-8', { fatal: true });
+function parseBytes(bytes) {
+  let text;
+  try { text = utf8().decode(bytes); } catch { throw new SyntaxError('not UTF-8'); }
+  return JSON.parse(text); // SyntaxError on anything that is not one JSON value
+}
+
+/**
+ * The top-level object of a backup file as events, never holding more than one value:
+ *   { type:'value', key, value } · { type:'array', key } · { type:'item', key, value | skipped:true } · { type:'end', key }
+ * keep(key) says whose array items are decoded (others are only stepped over). Throws SyntaxError on bad JSON.
+ */
+async function* fileEvents(blob, keep, onBytes) {
+  const r = new SliceReader(blob, onBytes);
+  if (await r.fill() && r.buf[0] === 0xef && r.buf[1] === 0xbb && r.buf[2] === 0xbf) r.i = 3; // UTF-8 byte order mark
+  const expect = async (want) => { const c = await r.ws(); if (c < 0 || (want != null && c !== want)) throw new SyntaxError('unexpected'); r.i++; return c; };
+  const first = await r.ws();
+  if (first !== 0x7b) throw new SyntaxError('not an object');
+  r.i++;
+  if (await r.ws() === 0x7d) r.i++;
+  else {
+    for (;;) {
+      if (await r.ws() !== 0x22) throw new SyntaxError('key');
+      const key = parseBytes(await r.value(true, true));
+      if (typeof key !== 'string') throw new SyntaxError('key');
+      await expect(0x3a);
+      const c = await r.ws();
+      if (c < 0) throw new SyntaxError('ends early');
+      if (c === 0x5b) {
+        r.i++;
+        yield { type: 'array', key };
+        const want = keep(key);
+        if (await r.ws() === 0x5d) r.i++;
+        else {
+          for (;;) {
+            const bytes = await r.value(want);
+            yield want ? { type: 'item', key, value: parseBytes(bytes) } : { type: 'item', key, skipped: true };
+            const d = await expect();
+            if (d === 0x5d) break;
+            if (d !== 0x2c) throw new SyntaxError('array');
+          }
+        }
+        yield { type: 'end', key };
+      } else {
+        const known = HEAD_KEYS.has(key) || key === 'blobs' || DATA_STORES.includes(key);
+        const bytes = await r.value(known);
+        if (known) yield { type: 'value', key, value: parseBytes(bytes) };
+      }
+      const d = await expect();
+      if (d === 0x7d) break;
+      if (d !== 0x2c) throw new SyntaxError('object');
+    }
+  }
+  if (await r.ws() !== -1) throw new SyntaxError('trailing');
+}
+/** The same events for a backup already in memory (an object, or its JSON text). */
+async function* objectEvents(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new SyntaxError('not an object');
+  for (const key of Object.keys(data)) {
+    const v = data[key];
+    if (Array.isArray(v)) {
+      yield { type: 'array', key };
+      for (const value of v) yield { type: 'item', key, value };
+      yield { type: 'end', key };
+    } else yield { type: 'value', key, value: v };
+  }
+}
+const isBlob = (x) => typeof Blob !== 'undefined' && x instanceof Blob;
+function events(src, keep, onBytes) {
+  if (isBlob(src)) return fileEvents(src, keep, onBytes);
+  return objectEvents(typeof src === 'string' ? JSON.parse(src) : src);
+}
+
+/**
+ * Pass 1: read the whole backup (a File/Blob, an object or JSON text) and check it, changing nothing.
+ * Resolves { app, version, exported, counts: { plants, photos, blooms, …, blobs }, … } for the confirm sheet
+ * (counts are array lengths, as in the file). Throws BackupError: 'foreign' (not JSON, or not ours), 'damaged'
+ * (ours but cut short or broken), 'newer', 'photo' (a photo's data is not base64) or 'read'.
+ * onProgress({ phase:'check', done, total }) reports bytes read.
+ */
+export async function checkBackup(src, { onProgress } = {}) {
+  const info = { app: undefined, version: undefined, exported: undefined, counts: {}, records: {}, blobIds: new Set(), blobItems: 0, arrays: new Set() };
+  for (const s of DATA_STORES) info.records[s] = [];
+  info.counts.blobs = 0;
+  if (isBlob(src)) { info.size = src.size; info.lastModified = src.lastModified; }
+  const ours = () => info.app === 'garden-journal';
+  const seen = new Set();
+  try {
+    const onBytes = onProgress ? (done, total) => onProgress({ phase: 'check', done, total }) : null;
+    for await (const ev of events(src, (k) => k === 'blobs' || DATA_STORES.includes(k), onBytes)) {
+      if (ev.type === 'value' || ev.type === 'array') {
+        if (seen.has(ev.key)) throw new SyntaxError('repeated key'); // JSON.parse would keep only the last one
+        seen.add(ev.key);
+      }
+      if (ev.type === 'value') {
+        if (ev.key === 'app') { info.app = ev.value; if (!ours()) throw backupError('foreign'); }
+        else if (ev.key === 'version') info.version = ev.value;
+        else if (ev.key === 'exported') info.exported = ev.value;
+        else if (ev.key === 'blobs' && ev.value != null) info.blobsBad = true;
+      } else if (ev.type === 'array') {
+        info.arrays.add(ev.key);
+        info.counts[ev.key] = 0;
+      } else if (ev.type === 'item') {
+        if (ev.key !== 'blobs' && !DATA_STORES.includes(ev.key)) continue;
+        info.counts[ev.key]++;
+        if (ev.key === 'blobs') {
+          const b = ev.value;
+          if (!b || !b.id) continue;
+          if (!(okB64(b.full) && okB64(b.thumb))) throw backupError('photo');
+          info.blobIds.add(b.id);
+          info.blobItems++;
+        } else info.records[ev.key].push(ev.value);
+      }
+      if (ours() && Number(info.version) > DB_VERSION) throw backupError('newer');
+    }
+  } catch (e) {
+    if (e instanceof BackupError) throw e;
+    if (e instanceof SyntaxError) throw backupError(ours() ? 'damaged' : 'foreign');
+    throw backupError('read');
+  }
+  if (!ours() || !info.arrays.has('plants')) throw backupError('foreign');
+  if (Number(info.version) > DB_VERSION) throw backupError('newer');
+  if (info.blobsBad) throw backupError('damaged');
+  return info;
+}
+
+function b64ToBytes(b64) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+function b64ToBlob(b64, type = 'image/jpeg') {
+  if (!b64) return null;
+  return new Blob([b64ToBytes(b64)], { type: type || 'image/jpeg' });
+}
+const isQuota = (e) => !!e && (e.name === 'QuotaExceededError' || /quota|space/i.test(e.message || ''));
+
+/**
+ * Pass 2: restore a backup that checkBackup() passed, from the same source. { replace:true } swaps the whole garden
+ * for the backup (the update token and last-backup time stay); otherwise records merge by id (the backup wins).
+ * Photos go in first, one at a time; then every record changes in one transaction. On any failure the photos it added
+ * are removed again and the garden is unchanged (BackupError 'changed' | 'space' | 'read' | 'photo').
+ * onProgress({ phase:'photos', done, total }). Resolves counts per store, e.g. { plants: 10, photos: 42, blobs: 42, … }.
+ */
+export async function restoreBackup(src, info, { replace = false, onProgress } = {}) {
+  if (!info || !info.records) throw new Error('restoreBackup needs the result of checkBackup');
+  if (isBlob(src) && (src.size !== info.size || src.lastModified !== info.lastModified)) throw backupError('changed');
+  const db = await open();
+  const before = new Set(await req(db.transaction('blobs').objectStore('blobs').getAllKeys()));
+  const added = [];   // ids this restore wrote that were not there before (removed again on failure)
+  const counts = {};
+  const undoPhotos = async () => {
+    if (!added.length) return;
+    try {
+      const t = db.transaction('blobs', 'readwrite');
+      for (const id of added) t.objectStore('blobs').delete(id);
+      await txDone(t);
+    } catch (e) { console.warn('could not take back restored photos', e); }
+  };
+  return batch(async () => {
+    try {
       let n = 0;
-      for (const row of rows) {
-        if (!row || typeof row !== 'object') continue;
-        if (s === 'settings') { if (!row.key || BACKUP_SKIP_SETTINGS.has(row.key)) continue; } else if (!row.id) continue;
-        if (s === 'photos') { row.starred = !!row.starred; row.printed = !!row.printed; row.starKey = row.starred ? 1 : 0; }
-        if (s === 'blooms' && row.year != null) row.year = Number(row.year); // screens compare years as numbers
-        t.objectStore(s).put(row);
+      const total = info.blobItems;
+      // a photo with the same id as one already here is the same photo (ids are never reused), so overwriting is safe
+      for await (const ev of events(src, (k) => k === 'blobs')) {
+        if (ev.type !== 'item' || ev.key !== 'blobs') continue;
+        const b = ev.value;
+        if (!b || !b.id) continue;
+        if (!info.blobIds.has(b.id) || n >= total) throw backupError('changed');
+        if (!(okB64(b.full) && okB64(b.thumb))) throw backupError('photo');
+        let row;
+        try { row = { id: b.id, full: b64ToBlob(b.full, b.fullType), thumb: b64ToBlob(b.thumb, b.thumbType) }; } catch { throw backupError('photo'); }
+        const t = db.transaction('blobs', 'readwrite'); // one transaction per photo keeps memory flat
+        t.objectStore('blobs').put(row);
+        await txDone(t);
+        if (!before.has(b.id)) { added.push(b.id); before.add(b.id); }
         n++;
+        if (onProgress) onProgress({ phase: 'photos', done: n, total });
+      }
+      if (n !== total) throw backupError('changed');
+      counts.blobs = n;
+
+      // every record in one go: the old garden goes and the backup comes in together, or not at all
+      const oldSettings = replace ? await req(db.transaction('settings').objectStore('settings').getAllKeys()) : [];
+      const t = db.transaction(STORES, 'readwrite');
+      if (replace) {
+        for (const s of STORES) if (s !== 'settings' && s !== 'blobs') t.objectStore(s).clear();
+        const bl = t.objectStore('blobs');
+        for (const id of before) if (!info.blobIds.has(id)) bl.delete(id);
+        // settings the backup carries start fresh too (else "example loaded" could outlive the example plants);
+        // the update token and last-backup time belong to this phone and stay
+        for (const k of oldSettings) if (!BACKUP_SKIP_SETTINGS.has(k)) t.objectStore('settings').delete(k);
+      }
+      for (const s of DATA_STORES) {
+        let c = 0;
+        for (const r of info.records[s]) {
+          if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+          if (s === 'settings') { if (!r.key || BACKUP_SKIP_SETTINGS.has(r.key)) continue; } else if (!r.id) continue;
+          const row = { ...r };
+          if (s === 'photos') { row.starred = !!row.starred; row.printed = !!row.printed; row.starKey = row.starred ? 1 : 0; }
+          if (s === 'blooms' && row.year != null) row.year = Number(row.year); // screens compare years as numbers
+          t.objectStore(s).put(row);
+          c++;
+        }
+        counts[s] = c;
       }
       await txDone(t);
-      counts[s] = n;
-      touched(s);
+    } catch (e) {
+      await undoPhotos();
+      if (e instanceof BackupError) throw e;
+      if (isQuota(e)) throw backupError('space');
+      if (e instanceof SyntaxError) throw backupError('changed');
+      throw e;
     }
-    counts.blobs = 0;
-    for (const b of Array.isArray(data.blobs) ? data.blobs : []) { // one transaction per photo keeps memory flat
-      if (!b || !b.id) continue;
-      const t = db.transaction('blobs', 'readwrite');
-      t.objectStore('blobs').put({ id: b.id, full: b64ToBlob(b.full, b.fullType), thumb: b64ToBlob(b.thumb, b.thumbType) });
-      await txDone(t);
-      counts.blobs++;
-    }
-    touched('blobs');
+    STORES.forEach(touched);
+    return counts;
   });
-  return counts;
+}
+
+/**
+ * Restore a backup: a File/Blob (read in slices), an object, or its JSON text. { replace:true } empties the garden
+ * first; otherwise records merge by id (the backup wins). Resolves counts per store, e.g. { plants: 10, photos: 42, … }.
+ * Throws a BackupError (see checkBackup / restoreBackup) and changes nothing on a file that is not a good backup.
+ */
+export async function importAll(src, { replace = false, onProgress } = {}) {
+  const info = await checkBackup(src, { onProgress });
+  return restoreBackup(src, info, { replace, onProgress });
 }
 
 /* ------------------------------------------------------------------ example garden (opt-in, removable) */

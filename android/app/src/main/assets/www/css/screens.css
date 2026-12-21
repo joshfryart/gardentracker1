@@ -39,8 +39,10 @@
 .ui1-bed__head .group-title{margin:0;min-width:0;overflow-wrap:anywhere}
 .ui1-bed__count{flex:none}
 .ui1-bed__care{margin-left:auto;margin-right:-10px;padding:0 10px;gap:6px;font:600 15px/18px var(--serif)}
-.ui1-bed__empty p{color:var(--faded)}
-.ui1-bed__empty .btn{margin:var(--s2) 0 0 -10px}
+/* an empty bed: a dashed outline on the kraft where its first label will go (ink on kraft) */
+.ui1-bed__slot{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:56px;padding:8px 14px;border:1.5px dashed var(--ink);
+  border-radius:var(--r-paper);background:none;color:var(--ink);font:var(--t-button);text-align:left}
+.ui1-bed__slot:active{background:var(--press)}
 .ui1-bed__tags{margin-top:var(--gap)}
 .ui1-latin{font:var(--t-latin);color:var(--faded)}
 .ui1-nomatch{margin-top:var(--s4)}
@@ -59,11 +61,11 @@
 .ui1-care-head .section{flex:1 1 auto;margin:0}
 .ui1-care-head .stamp{margin-right:2px}
 .ui1-tags{margin-top:var(--s2)}
-.ui1-add-rem{margin:var(--s1) 0 0 -10px;padding:0 10px;font:600 15px/18px var(--serif)}
+.ui1-care-add{display:flex;flex-wrap:wrap;gap:0 var(--s2);margin:var(--s1) 0 0 -10px}
+.ui1-add-rem{padding:0 10px;font:600 15px/18px var(--serif)}
 .ui1-note{position:relative;margin-top:var(--s2);padding-right:52px}
 .ui1-note p{font:var(--t-body);white-space:pre-line;overflow-wrap:anywhere}
 .ui1-note__edit{position:absolute;top:0;right:0;color:var(--faded)}
-.ui1-note-add{margin:var(--s1) 0 0 -10px}
 .ui1-hist{padding:0}
 .ui1-hist__rows > li + li{border-top:1px solid var(--rule)}
 .ui1-hist__row{display:flex;align-items:flex-start;gap:var(--s3);padding:10px 14px}
@@ -156,7 +158,10 @@
 
 /* -- Print picks -- */
 .ui3-head{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2) var(--s3);margin-top:var(--s1)}
-.ui3-tally{flex:1 1 auto;font:var(--t-count)}
+.ui3-tally{flex:1 1 auto;font:var(--t-body)}                 /* words in the slab, only the counts stamped */
+.ui3-pickall{margin-left:-10px;padding:0 10px;font:600 15px/18px var(--serif)}
+.ui3-pickall .count{font:700 15px/18px var(--mono)}
+.ui3-tray__note{display:block;font:var(--t-label);font-weight:400;color:var(--faded)}
 .ui3-grid .print{height:100%}
 .ui3-grid .date,.ui3-tl__grid .date{white-space:normal}
 .ui3-chips{margin-top:14px}
@@ -168,13 +173,14 @@
 .ui3-pick__print:active{background-image:linear-gradient(var(--press),var(--press))}
 .ui3-pick__box{position:absolute;top:12px;right:12px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;
   background:var(--paper);border:2px solid var(--ink);border-radius:var(--r-stamp);color:var(--indigo)}
-.ui3-pick.is-picked .ui3-pick__print{outline:3px solid var(--indigo);outline-offset:2px}
+.ui3-pick.is-picked .ui3-pick__print{outline:3px solid var(--indigo);outline-offset:-3px}   /* inside the paper border, so neighbours never touch */
 .ui3-pick.is-picked .ui3-pick__box{border-color:var(--indigo);background:var(--paper)}
 .ui3-pick.is-picked .ui3-pick__box .icon{stroke-width:3}
 .ui3-tray{position:sticky;bottom:var(--s3);z-index:1;margin-top:var(--s6);padding:var(--s1) 14px 14px}
-.ui3-tray__top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s2)}
+.ui3-tray__top{display:flex;align-items:center;justify-content:space-between;gap:0 var(--s2)}
+.ui3-tray__top .btn{flex:none}
 .ui3-tray__top .btn--quiet{margin-right:-10px}
-.ui3-tray__count{font:var(--t-row)}
+.ui3-tray__count{flex:1 1 0;min-width:0;font:var(--t-row)}
 .ui3-tray__count .count{font:700 18px/22px var(--mono)}
 .ui3-tray__actions{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s1)}
 .ui3-tray__actions .btn{flex:1 1 auto;padding-left:12px;padding-right:14px}
@@ -185,7 +191,7 @@
 .ui3-photo{margin:var(--s4) 0 0}
 .ui3-photo__frame{position:relative;width:fit-content;max-width:100%;margin:0 auto}
 .ui3-photo__print{transform:rotate(-.6deg)}
-.ui3-photo__img{display:block;max-width:100%;height:auto;object-fit:cover;background:var(--photo-ground);
+.ui3-photo__img{display:block;max-width:100%;height:auto;object-fit:cover;background:var(--photo-ground) center/cover no-repeat;
   width:min(calc(100vw - 2 * var(--margin) - 12px), calc(62vh * var(--ar,1.5)));aspect-ratio:var(--ar,1.5)}
 .ui3-photo__frame > .star{position:absolute;right:-12px;bottom:-16px}
 .ui3-photo__info{margin-top:var(--s6)}
@@ -194,6 +200,10 @@
 a.ui3-photo__plant .icon{color:var(--indigo)}
 a.ui3-photo__plant:active{background:var(--press)}
 .ui3-photo__when{font:var(--t-label);font-weight:400;color:var(--faded)}
+.ui3-photo__size{display:flex;align-items:flex-start;gap:6px;margin-top:2px;font:var(--t-label);font-weight:400;color:var(--faded)}
+.ui3-photo__size .icon{margin-top:1px}
+.ui3-photo__size .date--ink{font-size:14px}
+img.ui3-photo__img{background-color:var(--rule)}
 .ui3-photo__note{margin-top:var(--s3);font:var(--t-body);overflow-wrap:anywhere;white-space:pre-line}
 .ui3-photo__note.is-empty{color:var(--faded)}
 .ui3-photo__row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s2)}
@@ -216,7 +226,7 @@ a.ui3-photo__plant:active{background:var(--press)}
 .ui3-hour{font-family:var(--mono);font-weight:700}
 .ui3-bed{gap:var(--s3);min-height:64px}
 .ui3-n{font:700 14px/18px var(--mono)}
-.ui3-del{color:var(--rust);border-color:var(--rust)}
+.ui3-del{color:var(--rust);border-color:transparent}      /* four red boxes in a row outshouted the bed names; the rust bin alone still says delete */
 button.ui3-addbed{display:flex;align-items:center;gap:var(--s3);min-height:56px;color:var(--indigo);cursor:pointer}
 .ui3-addbed .row__title{font:var(--t-button)}
 .ui3-note{margin-top:var(--s2);font:var(--t-label)}
@@ -236,3 +246,4 @@ button.ui3-addbed{display:flex;align-items:center;gap:var(--s3);min-height:56px;
 
 /* integration (lead) */
 .ui1-photos-all{margin-left:auto;min-height:44px;display:inline-flex;align-items:center;padding:0 4px;color:var(--ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.ui1-ink-date,.ui3-lede__date,.ui3-hour,.ui3-version{word-spacing:-.24em}      /* stamped dates set outside .date */

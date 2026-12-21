@@ -215,6 +215,10 @@ export function icon(name, { size, label, cls } = {}) {
   return raw(`<svg class="${c}" viewBox="0 0 24 24" ${a11y} focusable="false">${body}</svg>`);
 }
 
+const freshStar = { id: '', until: 0 };
+/** Call right after starring a photo: its star presses on once in the next render, like the date stamp. */
+export function starFresh(id) { freshStar.id = String(id || ''); freshStar.until = Date.now() + 1500; }
+
 const STAR_PATH = 'M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.900z';
 /**
  * Foil star toggle button (48px hit area). on → gold sticker tilted 8°, off → dashed ink outline, upright.
@@ -222,8 +226,10 @@ const STAR_PATH = 'M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-
  * Renders <button class="star" data-star="ID" aria-pressed>. Toggle it in your click handler (delegate on [data-star]).
  */
 export function starButton(on, { label = '', id = '', large = false } = {}) {
+  const fresh = on && id && id === freshStar.id && Date.now() < freshStar.until;
+  if (fresh) freshStar.until = Math.min(freshStar.until, Date.now() + 300); // this render only (lead print and its strip tile both press)
   const text = on ? `Starred for printing${label ? `: ${label}` : ''}. Remove star` : `Star for printing${label ? `: ${label}` : ''}`;
-  return raw(`<button type="button" class="star${large ? ' star--lg' : ''}" aria-pressed="${on ? 'true' : 'false'}" aria-label="${esc(text)}"${id ? ` data-star="${esc(id)}"` : ''}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${STAR_PATH}"/></svg></button>`);
+  return raw(`<button type="button" class="star${large ? ' star--lg' : ''}${fresh ? ' star--fresh' : ''}" aria-pressed="${on ? 'true' : 'false'}" aria-label="${esc(text)}"${id ? ` data-star="${esc(id)}"` : ''}><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${STAR_PATH}"/></svg></button>`);
 }
 
 /** Rubber stamp box: stamp('Watered Jul 21') · {left:true} tilts the other way · {onPhoto:true} gets a paper ground · {fresh:true} plays the press once. */

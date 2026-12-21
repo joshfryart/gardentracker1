@@ -11,7 +11,7 @@ import { rerender } from '../app.js';
 
 let lastUpdate = null;   // { state, text, at } from the most recent check
 let checking = false;
-let busy = '';           // 'backup' | 'restore' while one runs (survives the re-render its own writes cause)
+let busy = '';           // 'backup' | 'check' | 'restore' while one runs (survives the re-render its own writes cause)
 
 window.GardenUpdate = function GardenUpdate(state, text) {
   checking = false;
@@ -79,20 +79,59 @@ async function backupNow(btn) {
   }
 }
 
+// What the person sees when a backup cannot be restored. Nothing has changed in any of these cases.
+function restoreProblem(e, name) {
+  switch (e && e.kind) {
+    case 'foreign': return `${name} is not a Garden Journal backup. Pick a file named garden-journal-backup with a date.`;
+    case 'damaged': return `${name} is damaged: it is cut short or was changed. Nothing was changed. Try an older backup.`;
+    case 'newer': return `${name} comes from a newer version of Garden Journal. Update the app, then restore it. Nothing was changed.`;
+    case 'photo': return `A photo in ${name} is damaged, so nothing was changed. Try an older backup.`;
+    case 'read': return `${name} could not be read, so nothing was changed. Pick it again.`;
+    case 'changed': return `${name} changed while it was being restored, so nothing was changed. Try again.`;
+    case 'space': return 'The phone ran out of room for the photos, so nothing was changed. Free some space and try again.';
+    default: return `Restore stopped: ${(e && e.message) || 'the file could not be read'}. Nothing was changed.`;
+  }
+}
+// progress on the Restore button (and the snack while restoring), without a re-render
+let progressText = '';
+function showProgress(text) {
+  progressText = text;
+  const label = document.querySelector('[data-act="restore"] span');
+  if (label) label.textContent = text;
+  if (busy === 'restore') {
+    const sn = document.querySelector('#snack-layer .snack__text');
+    if (sn && /^Restoring/.test(sn.textContent)) sn.textContent = text;
+  }
+}
+function throttled(fn, ms = 250) {
+  let last = 0;
+  return (p) => { const t = Date.now(); if (t - last >= ms || p.done >= p.total) { last = t; fn(p); } };
+}
+
 async function restore() {
   if (busy) return;
   const file = await readBackupFile();
   if (!file) return;
-  let data;
+  // pass 1: read the whole file in pieces and check every record and photo before asking anything
+  busy = 'check';
+  const btns = [...document.querySelectorAll('[data-act="backup"],[data-act="restore"]')];
+  btns.forEach((b) => { b.disabled = true; });
+  showProgress('Checking backup…');
+  let info;
   try {
-    data = JSON.parse(await file.text());
-    if (!data || data.app !== 'garden-journal' || !Array.isArray(data.plants)) throw new Error('not ours');
-  } catch {
-    snack(`${file.name} is not a Garden Journal backup. Pick a file named garden-journal-backup with a date.`, { duration: 8000 });
+    info = await store.checkBackup(file, {
+      onProgress: throttled((p) => { if (p.total > 8e6) showProgress(`Checking backup… ${Math.floor((100 * p.done) / p.total)}%`); }),
+    });
+  } catch (e) {
+    snack(restoreProblem(e, file.name), { duration: 8000 });
     return;
+  } finally {
+    busy = '';
+    progressText = '';
+    rerender();
   }
-  const n = (k) => (Array.isArray(data[k]) ? data[k].length : 0);
-  const when = data.exported ? shortDateYear(data.exported) : 'an unknown date';
+  const n = (k) => info.counts[k] || 0;
+  const when = info.exported ? shortDateYear(info.exported) : 'an unknown date';
   const [plants, photos] = await Promise.all([store.all('plants'), store.all('photos')]);
   const ok = await confirmSheet({
     title: 'Replace the garden with this backup?',
@@ -102,15 +141,21 @@ async function restore() {
     danger: true,
   });
   if (!ok) return;
+  // pass 2: photos one at a time, then all the records at once
   busy = 'restore';
-  snack('Restoring…', { duration: 60000 });
+  rerender();
+  snack('Restoring…', { duration: 600000 });
   try {
-    const counts = await store.importAll(data, { replace: true });
+    const counts = await store.restoreBackup(file, info, {
+      replace: true,
+      onProgress: throttled((p) => { if (p.total > 1) showProgress(`Restoring… ${p.done} of ${p.total} photos`); }),
+    });
     snack(`Restored ${plural(counts.plants || 0, 'plant')} and ${plural(counts.blobs || 0, 'photo')}.`, { duration: 6000 });
   } catch (e) {
-    snack(`Restore stopped: ${(e && e.message) || 'the file could not be read'}`, { duration: 8000 });
+    snack(restoreProblem(e, file.name), { duration: 10000 });
   } finally {
     busy = '';
+    progressText = '';
     rerender();
   }
 }
@@ -199,7 +244,7 @@ export async function render(root) {
       <p class="meta">${stale && plants.length ? 'Back up every week or two in the season, and before a new phone. ' : ''}A backup holds every plant, reminder, bloom record and photo (${photoCount} now). It goes to Downloads/Garden Journal/Backups, and the newest 14 are kept.</p>
       <div class="ui3-set__actions">
         <button type="button" class="btn btn--primary" data-act="backup"${busy ? ' disabled' : ''}>${icon('download', { size: 'md' })}<span>${busy === 'backup' ? 'Backing up…' : 'Back up now'}</span></button>
-        <button type="button" class="btn btn--secondary" data-act="restore"${busy ? ' disabled' : ''}>${icon('upload', { size: 'md' })}<span>${busy === 'restore' ? 'Restoring…' : 'Restore a backup'}</span></button>
+        <button type="button" class="btn btn--secondary" data-act="restore"${busy ? ' disabled' : ''}>${icon('upload', { size: 'md' })}<span>${busy === 'restore' || busy === 'check' ? progressText || (busy === 'check' ? 'Checking backup…' : 'Restoring…') : 'Restore a backup'}</span></button>
       </div>
     </section>
 

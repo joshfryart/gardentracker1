@@ -5,7 +5,7 @@
 import { html, raw, icon, snack, today, plantName, flowerArt, starButton, stamp, emptyState, menuSheet } from '../ui.js';
 import * as store from '../store.js';
 import * as bridge from '../bridge.js';
-import { urlCache, starClick, photoDate } from './photos.js';
+import { urlCache, starClick, photoDate, printFit } from './photos.js';
 import { rerender } from '../app.js';
 
 const cache = urlCache();
@@ -120,10 +120,12 @@ export async function render(root) {
     : '';
 
   const n = ui.picked.size;
+  const smallOnes = shown.filter((p) => ui.picked.has(p.id) && printFit(p.w, p.h)?.small).length;
+  const allShown = shown.length > 0 && shown.every((p) => ui.picked.has(p.id));
   const tray = ui.picking ? html`
     <div class="label ui3-tray" role="region" aria-label="Picked prints">
       <div class="ui3-tray__top">
-        <p class="ui3-tray__count" aria-live="polite">${n ? html`<span class="count">${n}</span> picked` : 'Tap the prints to send.'}</p>
+        <p class="ui3-tray__count" aria-live="polite">${n ? html`<span class="count">${n}</span> picked` : 'Tap the prints to send.'}${smallOnes ? html`<span class="ui3-tray__note">${smallOnes === 1 ? (n === 1 ? 'It is a small file for printing.' : '1 is a small file for printing.') : `${smallOnes} are small files for printing.`}</span>` : ''}</p>
         <button type="button" class="btn btn--quiet" data-act="printed"${n ? '' : ' disabled'}>${icon('printer', { size: 'md' })}Mark printed</button>
       </div>
       <div class="ui3-tray__actions">
@@ -134,7 +136,9 @@ export async function render(root) {
 
   root.innerHTML = html`
     <div class="ui3-head">
-      <p class="ui3-tally">${picks.length} ${picks.length === 1 ? 'pick' : 'picks'}, ${printed} printed</p>
+      ${ui.picking
+        ? html`<div class="ui3-tally"><button type="button" class="btn btn--plain ui3-pickall" data-pickall="${allShown ? 'none' : 'all'}"${shown.length ? '' : ' disabled'}>${allShown ? 'Clear picks' : html`Pick all <span class="count">${shown.length}</span>`}</button></div>`
+        : html`<p class="ui3-tally"><span class="count">${picks.length}</span> ${picks.length === 1 ? 'pick' : 'picks'}, <span class="count">${printed}</span> printed</p>`}
       <button type="button" class="btn btn--plain ui3-picktoggle" data-picktoggle aria-pressed="${ui.picking ? 'true' : 'false'}">${ui.picking ? html`${icon('check', { size: 'md' })}Done` : 'Pick prints'}</button>
     </div>
     <div class="chips ui3-chips" role="group" aria-label="Show">${chip('all', 'All')}${chip('todo', 'To print')}${chip('printed', 'Printed')}${plantChip}</div>
@@ -145,6 +149,12 @@ export async function render(root) {
     if (e.target.closest('[data-picktoggle]')) {
       ui.picking = !ui.picking;
       if (!ui.picking) ui.picked.clear();
+      rerender();
+      return;
+    }
+    const all = e.target.closest('[data-pickall]');
+    if (all) { // everything on show (the filter chips narrow it: To print, one plant)
+      if (all.dataset.pickall === 'all') for (const p of shown) ui.picked.add(p.id); else ui.picked.clear();
       rerender();
       return;
     }

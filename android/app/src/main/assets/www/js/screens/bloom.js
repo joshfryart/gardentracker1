@@ -246,7 +246,9 @@ export async function render(root, params) {
   const stampLeft = showToday && todayX + 124 > W;
 
   const longMonth = (d) => longDate(d).split(', ')[1].split(' ')[0];
-  const caption = `Bloom chart, ${longMonth(start)} to ${longMonth(end)} ${year}, ${models.length} plant${models.length === 1 ? '' : 's'}.${showToday ? ` Today is ${shortDate(now)}.` : ''}${year === thisYear ? ' Predicted weeks are dashed.' : ''} Tap a plant to mark or edit its bloom.`;
+  const anyPeak = models.some((m) => m.peak);
+  const anyPredicted = models.some((m) => m.predFrom || m.peakKind === 'pred'); // the same test as the legend: say "dashed" only when dashes are drawn
+  const caption = `Bloom chart, ${longMonth(start)} to ${longMonth(end)} ${year}, ${models.length} plant${models.length === 1 ? '' : 's'}.${showToday ? ` Today is ${shortDate(now)}.` : ''}${anyPredicted ? ' Predicted weeks are dashed.' : ''} Tap a plant to mark or edit its bloom.`;
 
   const rowsHtml = models.length
     ? models.map((m) => {
@@ -273,7 +275,7 @@ export async function render(root, params) {
           <ul class="bl-rows" style="width:${W}px">${rowsHtml}</ul>
         </div>
       </div>
-      ${models.some((m) => m.recFrom || m.predFrom) ? stripLegend({ peak: models.some((m) => m.peak), predicted: models.some((m) => m.predFrom || m.peakKind === 'pred') }) : ''}
+      ${models.some((m) => m.recFrom || m.predFrom) ? stripLegend({ peak: anyPeak, predicted: anyPredicted }) : ''}
     </section>`;
 
   root.addEventListener('click', (e) => {

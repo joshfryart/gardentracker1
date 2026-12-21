@@ -98,7 +98,7 @@ async function show(name, params, { scrollTop = 0, focus = false } = {}) {
   const token = ++renderToken;
   const def = ROUTES[name];
   const root = document.createElement('div');
-  root.className = `view view--${name}`;
+  root.className = `view view--${name}${focus ? ' view--enter' : ''}`;   // turned to, not re-rendered: settles in (base.css)
   let result = {};
   let mod = null;
   try {

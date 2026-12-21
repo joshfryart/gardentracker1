@@ -1,10 +1,10 @@
 // Garden Journal — one photo (UI3): the print taped to the bench, its plant and date, his note, star,
 // printed, share, save to the phone, use as the plant's cover, delete (with Undo).
 
-import { html, icon, snack, today, longDate, plantName, flowerArt, starButton, stamp, emptyState, sheet, confirmSheet } from '../ui.js';
+import { html, raw, icon, snack, today, longDate, plantName, flowerArt, starButton, stamp, emptyState, sheet, confirmSheet } from '../ui.js';
 import * as store from '../store.js';
 import * as bridge from '../bridge.js';
-import { urlCache, starClick } from './photos.js';
+import { urlCache, starClick, printFit } from './photos.js';
 import { photoFileName } from './prints.js';
 import { goBack } from '../app.js';
 
@@ -26,6 +26,8 @@ export async function render(root, params) {
   }
   const plant = (await store.get('plants', photo.plantId)) || { id: '', name: 'Unknown plant', color: '' };
   const url = await cache.url(photo.id, 'full');
+  const small = url ? await cache.url(photo.id, 'thumb') : ''; // shown under the full picture while that one decodes
+  const fit = url ? printFit(photo.w, photo.h) : null;
   const isCover = plant.coverPhotoId === photo.id;
   const ar = photo.w && photo.h ? Math.round((photo.w / photo.h) * 1000) / 1000 : 100 / 114;
   const portrait = photo.w && photo.h ? photo.h > photo.w : true;
@@ -37,7 +39,7 @@ export async function render(root, params) {
         <div class="print ui3-photo__print">
           <span class="print__photo">
             ${url
-              ? html`<img class="ui3-photo__img" src="${url}" alt="${photo.caption || `${plant.name}, ${dateText}`}">`
+              ? html`<img class="ui3-photo__img" src="${url}" decoding="async"${small && small !== url ? raw(` style="background-image:url('${small}')"`) : ''} alt="${photo.caption || `${plant.name}, ${dateText}`}">`
               : flowerArt(plant.color, { cls: 'ui3-photo__img', label: `${plant.name}, no picture saved` })}
             ${photo.printed ? stamp('Printed', { left: true, onPhoto: true }) : ''}
           </span>
@@ -50,6 +52,7 @@ export async function render(root, params) {
     <section class="label label--pad ui3-photo__info" aria-label="About this photo">
       ${plant.id ? html`<a class="ui3-photo__plant" href="#plant/${plant.id}">${plantName(plant)}${icon('chevron', { size: 'md' })}</a>` : html`<p class="ui3-photo__plant">${plant.name}</p>`}
       <p class="ui3-photo__when">Taken <span class="date">${dateText}</span></p>
+      ${fit ? html`<p class="ui3-photo__size">${icon('printer', { size: 'sm' })}<span><span class="date date--ink">${photo.w} × ${photo.h}</span> pixels. ${fit.text}</span></p>` : ''}
       ${photo.caption ? html`<p class="ui3-photo__note">${photo.caption}</p>` : html`<p class="ui3-photo__note is-empty">No note yet.</p>`}
       <div class="ui3-photo__row">
         <button type="button" class="btn btn--quiet" data-act="edit">${icon('edit', { size: 'md' })}${photo.caption ? 'Edit note or date' : 'Add a note'}</button>

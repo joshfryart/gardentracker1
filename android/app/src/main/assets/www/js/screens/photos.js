@@ -28,7 +28,7 @@
 // print quality is untouched); `thumb` is 480px q .82. Photo dates come from the camera's EXIF date when there is
 // one, else the file's date, never later than today.
 
-import { html, raw, snack, today, ymd, shortDate, shortDateYear, plantName, flowerArt, starButton, stamp, emptyState, menuSheet, sheet } from '../ui.js';
+import { html, raw, snack, starFresh, today, ymd, shortDate, shortDateYear, plantName, flowerArt, starButton, stamp, emptyState, menuSheet, sheet } from '../ui.js';
 import * as store from '../store.js';
 
 /* ------------------------------------------------------------------ object URLs (always revoked) */
@@ -76,6 +76,27 @@ export function photoDate(d, now = today()) {
 }
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+/* ------------------------------------------------------------------ is it big enough to print? */
+
+const PRINT_SIZES = [[4, 6], [5, 7], [8, 10], [11, 14]]; // inches, short edge by long edge
+/**
+ * What a stored picture is good for on paper, from its pixel size. `sharp` is the largest usual print size it fills
+ * at 240 pixels an inch, `fine` at 160 ('' when it fills none); `small` means it is not sharp even at 4 × 6.
+ * Null when the size was never recorded.
+ */
+export function printFit(w, h) {
+  if (!(w > 0 && h > 0)) return null;
+  const s = Math.min(w, h), l = Math.max(w, h);
+  const best = (ppi) => PRINT_SIZES.reduce((out, [a, b]) => (s >= a * ppi && l >= b * ppi ? `${a} × ${b}` : out), '');
+  const sharp = best(240), fine = best(160);
+  let text;
+  if (sharp && fine !== sharp) text = `Sharp up to ${sharp} in, holds up at ${fine}.`;
+  else if (sharp) text = `Sharp up to ${sharp} in.`;
+  else if (fine) text = `Small for printing. Holds up at ${fine} in, soft beyond that.`;
+  else text = 'Too small to print well.';
+  return { sharp, fine, small: !sharp, text };
+}
+
 /* ------------------------------------------------------------------ star toggle (shared) */
 
 /**
@@ -86,6 +107,7 @@ export async function toggleStar(id) {
   const p = await store.get('photos', id);
   if (!p) return false;
   const on = !p.starred;
+  if (on) starFresh(id);
   await store.put('photos', { ...p, starred: on });
   snack(on ? 'Starred for printing.' : 'Taken off the print picks.', {
     undo: async () => { const now = await store.get('photos', id); if (now) await store.put('photos', { ...now, starred: !on }); },
