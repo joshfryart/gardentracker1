@@ -1,0 +1,139 @@
+/* Garden Journal — direction C "Potting Bench" — design tokens.
+   Owner: lead. Screen devs: use these variables, never raw hex (the dark theme depends on it).
+
+   Colour rules (light and dark):
+   - On --kraft use only --ink (any size) or --indigo (18px and up, or bold 14px and up).
+   - --faded, --verdigris and --rust sit on --paper only.
+   - --gold is for the print star only.                                                        */
+
+@font-face{font-family:"Zilla Slab";font-style:normal;font-weight:400;font-display:swap;src:url("../fonts/zilla-slab-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Zilla Slab";font-style:normal;font-weight:500;font-display:swap;src:url("../fonts/zilla-slab-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"Zilla Slab";font-style:normal;font-weight:600;font-display:swap;src:url("../fonts/zilla-slab-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"Zilla Slab";font-style:italic;font-weight:400;font-display:swap;src:url("../fonts/zilla-slab-latin-400-italic.woff2") format("woff2")}
+@font-face{font-family:"Courier Prime";font-style:normal;font-weight:400;font-display:swap;src:url("../fonts/courier-prime-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Courier Prime";font-style:normal;font-weight:700;font-display:swap;src:url("../fonts/courier-prime-latin-700-normal.woff2") format("woff2")}
+
+:root{
+  color-scheme:light;
+
+  /* ---- palette (light: the bench by day) ---- */
+  --kraft:#C8A678;        /* app ground */
+  --paper:#F6F1E4;        /* label paper: every text-bearing surface */
+  --ink:#2B2118;          /* soil ink: text */
+  --faded:#5E5142;        /* secondary text, quiet control borders (paper only) */
+  --indigo:#2A3580;       /* stamp indigo: action, dates, selected (as text or border) */
+  --indigo-fill:#2A3580;  /* filled primary button / FAB / selected chip */
+  --on-indigo:#F6F1E4;    /* text on --indigo-fill */
+  --indigo-press:#1E2766; /* pressed primary */
+  --verdigris:#1F5E57;    /* water, done (paper only) */
+  --rust:#9A2A1E;         /* overdue, destructive (paper only) */
+  --gold:#E0AE2B;         /* foil star only */
+  --star-edge:#2B2118;    /* outline of the foil star */
+  --rule:#E0D4BD;         /* hairline between rows on paper */
+  --hole:#C8A678;         /* punched holes: the ground showing through */
+  --press:rgba(43,33,24,.08);      /* pressed wash on paper */
+  --tape:rgba(84,90,122,.4);       /* tape strips on the lead print */
+  --scrim:rgba(43,33,24,.45);      /* behind a bottom sheet */
+  --snack-bg:#2B2118;
+  --snack-ink:#F6F1E4;
+  --photo-ground:#3B5A2B;          /* behind drawn flower placeholders */
+
+  /* ---- the one shadow: a hard thin paper edge ---- */
+  --edge:0 1px 0 rgba(43,33,24,.25);
+  --edge-up:0 -1px 0 rgba(43,33,24,.25);     /* bottom nav, sheet top */
+  --edge-fab:0 2px 0 rgba(43,33,24,.35);
+
+  /* ---- type ---- */
+  --serif:"Zilla Slab",Georgia,"Times New Roman",serif;
+  --mono:"Courier Prime","Courier New",monospace;
+  /* font shorthands: weight size/line family */
+  --t-title:600 30px/34px var(--serif);      /* screen title */
+  --t-plant:600 28px/32px var(--serif);      /* plant name on the plant page */
+  --t-section:600 20px/24px var(--serif);    /* section heading */
+  --t-row:500 18px/22px var(--serif);        /* row title */
+  --t-latin:italic 400 15px/20px var(--serif);
+  --t-body:400 16px/24px var(--serif);
+  --t-label:500 14px/18px var(--serif);      /* meta, labels, captions */
+  --t-button:600 16px/20px var(--serif);
+  --t-stamp:700 14px/16px var(--mono);       /* stamped date */
+  --t-count:700 16px/22px var(--mono);       /* counts, intervals */
+
+  /* ---- space (4px step) ---- */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px;
+  --margin:16px;          /* side margin on kraft */
+  --gap:12px;             /* kraft showing between paper pieces */
+
+  /* ---- shape ---- */
+  --r-paper:2px;          /* cut paper */
+  --r-btn:6px;            /* buttons, chips, nav pill */
+  --r-stamp:3px;
+  --target:48px;          /* minimum touch target */
+  --nav-h:76px;
+  --fab-h:56px;
+
+  /* ---- motion ---- */
+  --ease:cubic-bezier(.2,0,0,1);
+  --fast:120ms;
+  --med:220ms;
+}
+
+/* ---- dark: the same bench at night. Soil-dark ground, dim label paper, lamp-lit ink.
+        Not an inversion: paper is still the lighter, text-bearing layer. ---- */
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --kraft:#1A140F;
+  --paper:#43382C;
+  --ink:#F1E8D6;
+  --faded:#D2C5AE;
+  --indigo:#BAC2F7;
+  --indigo-fill:#B3BCF6;
+  --on-indigo:#161B47;
+  --indigo-press:#98A3EE;
+  --verdigris:#8FD3C8;
+  --rust:#F6AC9F;
+  --gold:#E0AE2B;
+  --star-edge:#1A140F;
+  --rule:#5C4F40;
+  --hole:#1A140F;
+  --press:rgba(241,232,214,.10);
+  --tape:rgba(170,178,220,.32);
+  --scrim:rgba(0,0,0,.6);
+  --snack-bg:#F1E8D6;
+  --snack-ink:#2B2118;
+  --photo-ground:#2C4421;
+  --edge:0 1px 0 rgba(0,0,0,.55);
+  --edge-up:0 -1px 0 rgba(0,0,0,.55);
+  --edge-fab:0 2px 0 rgba(0,0,0,.6);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --kraft:#1A140F;
+    --paper:#43382C;
+    --ink:#F1E8D6;
+    --faded:#D2C5AE;
+    --indigo:#BAC2F7;
+    --indigo-fill:#B3BCF6;
+    --on-indigo:#161B47;
+    --indigo-press:#98A3EE;
+    --verdigris:#8FD3C8;
+    --rust:#F6AC9F;
+    --gold:#E0AE2B;
+    --star-edge:#1A140F;
+    --rule:#5C4F40;
+    --hole:#1A140F;
+    --press:rgba(241,232,214,.10);
+    --tape:rgba(170,178,220,.32);
+    --scrim:rgba(0,0,0,.6);
+    --snack-bg:#F1E8D6;
+    --snack-ink:#2B2118;
+    --photo-ground:#2C4421;
+    --edge:0 1px 0 rgba(0,0,0,.55);
+    --edge-up:0 -1px 0 rgba(0,0,0,.55);
+    --edge-fab:0 2px 0 rgba(0,0,0,.6);
+  }
+}
+
+@media (prefers-reduced-motion:reduce){
+  :root{--fast:0ms;--med:0ms}
+}

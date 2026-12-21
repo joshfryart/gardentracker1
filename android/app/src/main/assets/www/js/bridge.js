@@ -1,0 +1,186 @@
+// Garden Journal — Android bridge wrapper (lead). Matches the Kotlin `GardenApp` JavascriptInterface in TEAM.md.
+// Every call has a browser fallback, so the page runs in plain Chrome for tests.
+
+import { today, addDays, parseDate, careSummary, plantName, KIND } from './ui.js';
+import * as store from './store.js';
+
+const native = () => (typeof window !== 'undefined' && window.GardenApp) || null;
+/** True inside the Android shell. */
+export function isNative() { return !!native(); }
+function call(name, ...args) {
+  const n = native();
+  if (!n || typeof n[name] !== 'function') return undefined;
+  try { return n[name](...args); } catch (e) { console.warn(`GardenApp.${name} failed`, e); return undefined; }
+}
+
+/* ------------------------------------------------------------------ reminders → one notification per morning */
+
+/**
+ * Pure: turn reminders into alarms for the next `days` days, ONE per day.
+ * Returns [{ id, at (epoch ms), title, text }], e.g. title "3 to water, 1 to feed", text "Water: Back steps pots, Front bed…".
+ * A reminder first fires on the first morning on or after max(nextDue, snoozedUntil) whose alarm time is still ahead
+ * (so something overdue and still not done pings again tomorrow morning), then every everyDays after that.
+ */
+export function buildAlarms({ reminders = [], plants = [], beds = [], hour = 8, now = new Date(), days = 30 } = {}) {
+  const nameOf = (r) => {
+    if (!r.target) return '';
+    if (r.target.type === 'bed') return (beds.find((b) => b.id === r.target.id) || {}).name || '';
+    return plantName(plants.find((p) => p.id === r.target.id));
+  };
+  const hr = Math.min(23, Math.max(0, Math.floor(Number(hour)) || 0));
+  const at = (dateStr) => { const d = parseDate(dateStr); d.setHours(hr, 0, 0, 0); return d.getTime(); };
+  const start = today_(now), last = addDays(start, days - 1);
+  const firstMorning = at(start) > now.getTime() ? start : addDays(start, 1);
+  const byDay = new Map();
+  for (const r of reminders) {
+    if (r.active === false || !r.nextDue) continue;
+    const step = Math.max(1, Number(r.everyDays) || 1);
+    let day = r.nextDue;
+    if (r.snoozedUntil && r.snoozedUntil > day) day = r.snoozedUntil;
+    if (day < firstMorning) day = firstMorning;
+    for (; day <= last; day = addDays(day, step)) {
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day).push(r);
+    }
+  }
+  const out = [];
+  for (const day of [...byDay.keys()].sort()) {
+    const list = byDay.get(day);
+    const groups = [];
+    for (const kind of ['water', 'feed', 'other']) {
+      const rs = list.filter((r) => (r.kind in KIND ? r.kind : 'other') === kind);
+      if (!rs.length) continue;
+      const names = rs.map((r) => (kind === 'other' && r.label ? `${r.label} ${nameOf(r)}`.trim() : nameOf(r))).filter(Boolean);
+      groups.push(kind === 'other' ? names.join(', ') : `${KIND[kind].verb}: ${names.join(', ')}`);
+    }
+    out.push({ id: Number(day.replace(/-/g, '')), at: at(day), title: careSummary(list), text: groups.join('. ') });
+  }
+  return out;
+}
+function today_(now) { return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; }
+
+let lastAlarms = [];
+/** What was last handed to the native side (for tests and the Settings screen). */
+export function scheduledAlarms() { return lastAlarms; }
+/**
+ * Rebuild the next 30 days of alarms from the store and hand them to Android (which replaces all existing alarms).
+ * store.js calls this after any reminder change; you only need it after something store cannot see (e.g. app resume).
+ */
+export async function scheduleReminders() {
+  const [reminders, plants, beds, hour] = await Promise.all([store.all('reminders'), store.all('plants'), store.all('beds'), store.setting('reminderHour', 8)]);
+  lastAlarms = buildAlarms({ reminders, plants, beds, hour });
+  call('schedule', JSON.stringify(lastAlarms));
+  return lastAlarms;
+}
+/** Ask for notification permission (Android asks once). In a browser: does nothing. */
+export function askNotify() { call('askNotify'); }
+
+/* ------------------------------------------------------------------ theme + system bars */
+
+/** Is the phone in night mode? Browser: prefers-color-scheme. */
+export function isNight() {
+  const v = call('isNight');
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'string') return v === 'true';
+  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+}
+/** Tell Android whether the bars sit on a dark ground (so it picks light icons). */
+export function setBars(dark) { call('setBars', !!dark); }
+
+/* ------------------------------------------------------------------ files out */
+
+function bytesToB64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+const CHUNK = 384 * 1024; // bytes per GardenApp.chunk(); a multiple of 3 so base64 pieces join cleanly
+async function* byteChunks(data) {
+  const enc = new TextEncoder();
+  if (typeof data === 'string') data = new Blob([data]);
+  if (data instanceof Blob) {
+    for (let i = 0; i < data.size; i += CHUNK) yield new Uint8Array(await data.slice(i, i + CHUNK).arrayBuffer());
+    return;
+  }
+  if (data instanceof Uint8Array) { for (let i = 0; i < data.length; i += CHUNK) yield data.subarray(i, i + CHUNK); return; }
+  // (async) iterable of strings: re-cut to CHUNK so each base64 piece decodes independently
+  let buf = new Uint8Array(0);
+  for await (const piece of data) {
+    const add = typeof piece === 'string' ? enc.encode(piece) : piece;
+    const joined = new Uint8Array(buf.length + add.length);
+    joined.set(buf); joined.set(add, buf.length);
+    let i = 0;
+    for (; i + CHUNK <= joined.length; i += CHUNK) yield joined.subarray(i, i + CHUNK);
+    buf = joined.slice(i);
+  }
+  if (buf.length) yield buf;
+}
+function browserDownload(name, mime, parts) {
+  const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+/**
+ * Write one file out through the bridge.
+ *   await writeFile('Bee balm Jul 19.jpg', 'image/jpeg', blob)                       → saved to Downloads/Garden Journal
+ *   await writeFile(name, mime, data, 'share')                                       → Android share sheet
+ * data: Blob | string | Uint8Array | (async) iterable of strings. how: 'save' (default) | 'backup' | 'share'.
+ * Resolves the message to show the user (e.g. "Saved to Downloads/Garden Journal"). Browser: downloads the file.
+ */
+export function writeFile(name, mime, data, how = 'save') {
+  return writeFiles([{ name, mime, data }], how);
+}
+/**
+ * Several files out as one batch: one share sheet with all of them, or all saved together.
+ *   await writeFiles([{ name: 'Bee balm 2026-07-19.jpg', mime: 'image/jpeg', data: blob }, …], 'share')
+ * Each item: { name, mime, data } (data as in writeFile; `blob` is accepted for data). how: 'save' | 'backup' | 'share'.
+ * Resolves the message to show ('' when Android has nothing to say after a share). Browser: each file downloads.
+ */
+export async function writeFiles(items, how = 'save') {
+  const files = (items || []).map((it) => ({ name: it.name, mime: it.mime || 'application/octet-stream', data: it.data ?? it.blob }));
+  if (!files.length) return '';
+  if (!isNative()) {
+    for (const f of files) {
+      const parts = [];
+      for await (const b of byteChunks(f.data)) parts.push(b.slice());
+      browserDownload(f.name, f.mime, parts);
+    }
+    if (how === 'share') return 'Downloaded (sharing needs the phone).';
+    return files.length === 1 ? `Downloaded ${files[0].name}` : `Downloaded ${files.length} files`;
+  }
+  call('reset');
+  for (const f of files) {
+    call('begin', f.name, f.mime);
+    for await (const b of byteChunks(f.data)) {
+      call('chunk', bytesToB64(b));
+      await new Promise((r) => setTimeout(r, 0)); // let the UI breathe between chunks
+    }
+    call('end');
+  }
+  const msg = call(how === 'backup' ? 'saveBackup' : how === 'share' ? 'share' : 'save');
+  return typeof msg === 'string' && msg ? msg : (how === 'share' ? '' : 'Saved to Downloads/Garden Journal');
+}
+/** Save a photo (or any Blob) to Downloads/Garden Journal. */
+export function saveFile(name, mime, data) { return writeFile(name, mime, data, 'save'); }
+/** Open the Android share sheet for a file. */
+export function shareFile(name, mime, data) { return writeFile(name, mime, data, 'share'); }
+/** The backup file's name: garden-journal-backup-YYYY-MM-DD.json (Settings and Restore use the same). */
+export function backupName(date = today()) { return `garden-journal-backup-${date}.json`; }
+/**
+ * Write a full backup (all records + photos) to Downloads/Garden Journal/Backups (Android keeps the newest 14)
+ * and remember when. Streams photo by photo. Resolves the message to show.
+ */
+export async function saveBackup({ photos = true } = {}) {
+  const msg = await writeFile(backupName(), 'application/json', store.exportChunks({ photos }), 'backup');
+  await store.setSetting('lastBackup', new Date().toISOString());
+  return msg || 'Backup saved';
+}
+
+/* ------------------------------------------------------------------ app version + updates */
+
+/** "0.1.N" from the shell; "dev" in a browser. */
+export function version() { const v = call('version'); return typeof v === 'string' && v ? v : 'dev'; }
+/** Ask the shell to check for an update (token only needed for a private repo). Browser: does nothing. */
+export function checkUpdate(token = '') { call('checkUpdate', token || ''); return isNative(); }

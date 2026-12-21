@@ -1,0 +1,29 @@
+# Gradle / Android build output
+.gradle/
+build/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing keys never go in the repo (CI gets them from secrets)
+*.jks
+*.keystore
+keystore.properties
+
+# IDE and OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Node / test output
+node_modules/
+/shots/
+/version.json

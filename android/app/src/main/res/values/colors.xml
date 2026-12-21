@@ -1,0 +1,7 @@
+<resources>
+    <color name="bg">#FFC8A678</color>        <!-- kraft -->
+    <color name="nav">#FFF6F1E4</color>       <!-- label paper -->
+    <color name="indigo">#FF2A3580</color>    <!-- stamp indigo -->
+    <color name="icon_bg">#FFC8A678</color>
+    <bool name="light_bars">true</bool>
+</resources>

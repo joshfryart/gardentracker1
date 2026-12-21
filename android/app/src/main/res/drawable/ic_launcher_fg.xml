@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Potting Bench: a label-paper plant tag with a punched hole and a stamp-indigo flower and leaf.
+     108dp canvas, art inside the 66dp safe zone; one hard 1dp soil-ink edge under the paper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:rotation="-4" android:pivotX="54" android:pivotY="54" android:translateY="-2">
+        <!-- hard paper edge -->
+        <path android:fillColor="#592B2118"
+            android:pathData="M44,29 L64,29 L72,37 L72,81 Q72,83 70,83 L38,83 Q36,83 36,81 L36,37 Z" />
+        <!-- the tag -->
+        <path android:fillColor="#FFF6F1E4"
+            android:pathData="M44,28 L64,28 L72,36 L72,80 Q72,82 70,82 L38,82 Q36,82 36,80 L36,36 Z" />
+        <!-- punched hole shows the kraft behind -->
+        <path android:fillColor="#FFC8A678"
+            android:pathData="M50.8,36 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+        <!-- stamped flower: five petals -->
+        <path android:fillColor="#FF2A3580"
+            android:pathData="M49.8,49.5 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0
+                M55.98,53.99 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0
+                M53.62,61.26 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0
+                M45.98,61.26 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0
+                M43.62,53.99 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0" />
+        <!-- flower centre in label paper -->
+        <path android:fillColor="#FFF6F1E4"
+            android:pathData="M51.6,56 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+        <!-- stem and leaf -->
+        <path android:fillColor="#00000000" android:strokeColor="#FF2A3580" android:strokeWidth="2.2"
+            android:strokeLineCap="round" android:pathData="M54,65 L54,77" />
+        <path android:fillColor="#FF2A3580"
+            android:pathData="M54,72.5 C57.5,67.5 63.5,67 66,69 C63.5,73 58.5,74.5 54,72.5 Z" />
+    </group>
+</vector>

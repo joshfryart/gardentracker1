@@ -1,0 +1,96 @@
+name: Garden Journal APK
+
+on:
+  push:
+    branches: ['**']   # branches only: the release tags this workflow makes must not start a build
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Works offline (nothing loads from the internet, fonts bundled)
+        working-directory: .
+        run: node tools/check-offline.mjs android/app/src/main/assets/www
+
+      - name: Page smoke test in Chrome
+        working-directory: .
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y > /dev/null && npm i -s playwright@1.49.1
+          cp "$GITHUB_WORKSPACE/tools/smoke.mjs" /tmp/pw/
+          mkdir -p "$GITHUB_WORKSPACE/shots"
+          PW_CHANNEL=chrome node /tmp/pw/smoke.mjs "$GITHUB_WORKSPACE/android/app/src/main/assets/www" "$GITHUB_WORKSPACE/shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: garden-journal-screens
+          path: shots/*
+          if-no-files-found: ignore
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Fixed signing key (repo secrets GJ_KEYSTORE_B64 and GJ_KEYSTORE_PASS)
+        env:
+          KEYSTORE_B64: ${{ secrets.GJ_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/gardenjournal.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/gardenjournal.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=fixed" >> "$GITHUB_ENV"
+          else
+            echo "No fixed key yet: debug-signed test build."
+          fi
+
+      - name: Build APK
+        env:
+          KEYSTORE_PASS: ${{ secrets.GJ_KEYSTORE_PASS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/garden-journal-0.1.${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: garden-journal-apk
+          path: garden-journal-*.apk
+
+      - name: Keep APK in a draft release (drafts are only visible to the repo owner)
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          KEY="debug-key signed test build"; [ "$SIGNED" = fixed ] && KEY="signed with the fixed key"
+          gh release create "garden-journal-draft-${{ github.run_number }}" garden-journal-*.apk shots/*.png --draft \
+            --title "Garden Journal 0.1.${{ github.run_number }} (test build)" \
+            --notes "Built from ${{ github.sha }} on ${{ github.ref_name }}, $KEY." --target "${{ github.sha }}"
+
+      - name: Publish update (main only, fixed key only)
+        if: github.ref == 'refs/heads/main' && env.SIGNED == 'fixed'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ github.run_number }}
+          cp garden-journal-0.1.$N.apk garden-journal.apk
+          printf '{"code": %s, "version": "0.1.%s"}\n' "$N" "$N" > version.json
+          gh release create "garden-journal-v0.1.$N" garden-journal.apk version.json --latest \
+            --title "Garden Journal 0.1.$N" \
+            --notes "Signed Garden Journal build from ${{ github.sha }}. The app offers this update when it opens." --target "${{ github.sha }}"

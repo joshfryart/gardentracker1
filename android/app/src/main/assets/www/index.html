@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Garden Journal</title>
+<link rel="preload" href="fonts/zilla-slab-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/zilla-slab-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/screens.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div id="app">
+
+  <!-- Shell header: back (sub-screens), title, per-screen actions, Settings. A screen may hide it (header:false). -->
+  <header class="app-header" id="header">
+    <button type="button" class="btn btn--icon btn--plain" id="back" aria-label="Back" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+    </button>
+    <h1 class="app-header__title" id="title">Garden Journal</h1>
+    <div class="app-header__actions" id="header-actions"></div>
+    <a class="btn btn--icon btn--plain" id="settings-link" href="#settings" aria-label="Settings">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+    </a>
+  </header>
+
+  <!-- The current screen renders into a .view inside here. -->
+  <main id="view" tabindex="-1"></main>
+
+  <!-- One FAB at most; filled from the screen's render() result. -->
+  <div id="fab-slot"></div>
+
+  <!-- Snackbar (above the nav). -->
+  <div id="snack-layer" role="status" aria-live="polite"></div>
+
+  <nav class="nav" id="nav" aria-label="Main">
+    <a class="nav__item" href="#today" data-tab="today">
+      <span class="nav__pill"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg></span>Today
+    </a>
+    <a class="nav__item" href="#plants" data-tab="plants">
+      <span class="nav__pill"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21v-9M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 14c0-4 3-6 7-6 0 4-3 6-7 6z"/></svg></span>Plants
+    </a>
+    <a class="nav__item" href="#bloom" data-tab="bloom">
+      <span class="nav__pill"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="2.5" y="7" width="19" height="10" rx="2"/><circle cx="7.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="2.2" class="solid"/><circle cx="16.5" cy="12" r="1.6"/></svg></span>Bloom
+    </a>
+    <a class="nav__item" href="#prints" data-tab="prints">
+      <span class="nav__pill"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M4 16h16M7 13l3-4 3 3 2-2 2 3"/></svg></span>Prints
+    </a>
+  </nav>
+
+  <!-- Bottom sheets (<dialog>) are appended here by ui.sheet(). -->
+  <div id="sheet-layer"></div>
+</div>
+<noscript><p style="padding:16px">Garden Journal needs JavaScript turned on.</p></noscript>
+</body>
+</html>
