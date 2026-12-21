@@ -38,7 +38,7 @@ console.log('serving', root, 'at', base);
 
 const errs = [];
 const b = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
-const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true });
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true, bypassCSP: true }); // Playwright's waitForFunction evaluates its predicate, which the app's CSP (no unsafe-eval) would block
 const p = await ctx.newPage();
 p.on('pageerror', e => errs.push('page error: ' + e.message));
 p.on('console', m => { if (m.type() === 'error') errs.push('console error: ' + m.text()); });
