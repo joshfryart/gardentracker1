@@ -47,6 +47,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_HASH = "hash"
         private const val STATE_PHOTO = "cameraFile"
         private const val STATE_HASH = "hash"
+        /** Saved once this activity has acted on its intent's hash, so a restart does not act on it again. */
+        private const val STATE_INTENT_DONE = "intentHashDone"
         /** A hash a notification may open (only simple routes such as "today"). */
         private val SAFE_HASH = Regex("^[A-Za-z0-9/_-]{1,60}$")
         /** A hash the app itself was on (route, id, small query), put back after Android restarts the activity. */
@@ -72,6 +74,9 @@ class MainActivity : ComponentActivity() {
     private var pending: ValueCallback<Array<Uri>>? = null
     /** The file the camera was asked to write; kept across a restart so the photo is not lost. */
     private var photo: File? = null
+    /** True once the page has finished loading; until then a notification's screen waits in pendingHash. */
+    private var pageLoaded = false
+    private var pendingHash: String? = null
 
     private val live get() = ::web.isInitialized && !webGone
 
@@ -197,6 +202,14 @@ class MainActivity : ComponentActivity() {
                     if (url != null) lastUrl = url
                 }
 
+                // A notification tapped while the page was still loading (e.g. Android restarting the app from its
+                // saved state): go to its screen now that the page can route.
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    if (view !== web || webGone) return
+                    pageLoaded = true
+                    pendingHash?.let { pendingHash = null; goTo(it) }
+                }
+
                 // The page's renderer was killed (low memory) or crashed. Returning false would crash the whole app;
                 // instead throw this WebView away and start the activity again: the garden lives in IndexedDB.
                 override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -224,9 +237,10 @@ class MainActivity : ComponentActivity() {
             }
             addJavascriptInterface(GardenBridge(this@MainActivity), "GardenApp")
         }
-        // After Android restarted the activity, go back to the screen he was on; otherwise a notification's screen.
-        val hash = if (savedInstanceState != null) savedInstanceState.getString(STATE_HASH)?.takeIf { SAFE_STATE.matches(it) }
-                   else hashOf(intent)
+        // A notification's screen first, unless this activity already acted on that intent before a restart (Android
+        // hands a restored activity its first intent again); otherwise, after a restart, the screen he was on.
+        val fresh = hashOf(intent)?.takeIf { savedInstanceState?.getBoolean(STATE_INTENT_DONE) != true }
+        val hash = fresh ?: savedInstanceState?.getString(STATE_HASH)?.takeIf { SAFE_STATE.matches(it) }
         web.loadUrl(START + (hash?.let { "#$it" } ?: ""))   // the page keeps its data in IndexedDB
         setContentView(web)
         setBars(night)
@@ -247,16 +261,23 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         photo?.let { outState.putString(STATE_PHOTO, it.absolutePath) }
+        outState.putBoolean(STATE_INTENT_DONE, true)
         val url = (if (live) runCatching { web.url }.getOrNull() else null) ?: lastUrl
         url?.substringAfter('#', "")?.takeIf { it.isNotEmpty() }?.let { outState.putString(STATE_HASH, it) }
     }
 
-    /** A reminder notification was tapped while the app was open: go to its screen (#today). */
+    /**
+     * A reminder notification was tapped while the app was open: go to its screen (#today). When Android has just
+     * restarted the app from its saved state, this comes before the page has loaded, so the screen waits until it has.
+     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        hashOf(intent)?.let { js("location.hash = ${JSONObject.quote("#$it")}") }
+        val h = hashOf(intent) ?: return
+        if (pageLoaded) goTo(h) else pendingHash = h
     }
+
+    private fun goTo(hash: String) = js("location.hash = ${JSONObject.quote("#$hash")}")
 
     private fun hashOf(i: Intent?): String? = i?.getStringExtra(EXTRA_HASH)?.takeIf { SAFE_HASH.matches(it) }
 

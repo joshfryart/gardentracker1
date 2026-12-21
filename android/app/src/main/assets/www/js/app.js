@@ -223,15 +223,27 @@ function applyTheme() {
 
 /* ------------------------------------------------------------------ boot */
 
-/** Camera photos Android kept while it had closed the app: ask which plant they belong to. */
-async function adoptRecovered() {
-  try {
-    if (typeof bridge.recoveredPhotos !== 'function') return;
-    const files = await bridge.recoveredPhotos();
-    if (!files || !files.length) return;
-    const photos = await import('./screens/photos.js');
-    await photos.adoptRecovered(files);
-  } catch (e) { console.warn('recovered photos', e); }
+/**
+ * Camera photos Android kept while it had closed the app: ask which plant they belong to. One ask at a time (they
+ * stay waiting until added or discarded, so two at once would offer the same photos twice); a photo that arrives
+ * during an ask is offered right after it.
+ */
+let adopting = null, adoptAgain = false;
+function adoptRecovered() {
+  if (adopting) { adoptAgain = true; return adopting; }
+  adopting = (async () => {
+    do {
+      adoptAgain = false;
+      try {
+        if (typeof bridge.recoveredPhotos !== 'function') return;
+        const files = await bridge.recoveredPhotos();
+        if (!files || !files.length) continue;
+        const photos = await import('./screens/photos.js');
+        await photos.adoptRecovered(files);
+      } catch (e) { console.warn('recovered photos', e); }
+    } while (adoptAgain);
+  })().finally(() => { adopting = null; });
+  return adopting;
 }
 
 let rerenderQueued = false;

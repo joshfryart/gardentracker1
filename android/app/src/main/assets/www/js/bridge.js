@@ -166,7 +166,16 @@ export function writeFile(name, mime, data, how = 'save') {
  * Each item: { name, mime, data } (data as in writeFile; `blob` is accepted for data). how: 'save' | 'backup' | 'share'.
  * Resolves the message to show ('' when Android has nothing to say after a share). Browser: each file downloads.
  */
-export async function writeFiles(items, how = 'save') {
+export function writeFiles(items, how = 'save') {
+  // Android keeps ONE batch at a time (reset → begin/chunk/end → save|saveBackup|share), and writing yields between
+  // chunks. Without this queue a share started while a backup streams would reset the backup's batch, mixing both
+  // and making a failed backup look saved. Each call waits for the one before; a failed write does not stop the next.
+  const run = writeQueue.then(() => writeBatch(items, how));
+  writeQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+let writeQueue = Promise.resolve();
+async function writeBatch(items, how) {
   const files = (items || []).map((it) => ({ name: it.name, mime: it.mime || 'application/octet-stream', data: it.data ?? it.blob }));
   if (!files.length) return '';
   if (!isNative()) {
@@ -202,6 +211,7 @@ export function backupName(date = today()) { return `garden-journal-backup-${dat
  */
 export async function saveBackup({ photos = true } = {}) {
   const msg = await writeFile(backupName(), 'application/json', store.exportChunks({ photos }), 'backup');
+  if (/^could not/i.test(msg || '')) return msg;   // not saved: keep the last good backup's time
   await store.setSetting('lastBackup', new Date().toISOString());
   return msg || 'Backup saved';
 }
@@ -210,23 +220,43 @@ export async function saveBackup({ photos = true } = {}) {
 
 /**
  * Android may close the app while the camera is open (low memory). The photo is kept, but the page that asked for it
- * is gone. This hands over such photos as File objects (once; [] when there are none or in a browser).
+ * is gone. This hands over such photos as File objects ([] when there are none or in a browser).
  * Call it when the app starts and on the 'garden:recovered' event (fired on window when one arrives while open).
+ * The shell hands each one over once, so the page keeps their addresses (localStorage) and offers them again on every
+ * call until forgetRecovered() says they were stored or discarded (Android removes the files after two days).
  */
 export async function recoveredPhotos() {
-  let urls = [];
-  try { urls = JSON.parse(call('takeRecoveredPhotos') || '[]'); } catch (e) { urls = []; }
-  const out = [];
-  for (const u of Array.isArray(urls) ? urls : []) {
-    if (typeof u !== 'string' || !u.startsWith(location.origin + '/recovered/')) continue;
+  let taken = [];
+  try { taken = JSON.parse(call('takeRecoveredPhotos') || '[]'); } catch (e) { taken = []; }
+  const ok = (u) => typeof u === 'string' && u.startsWith(location.origin + '/recovered/');
+  const urls = [...new Set([...recoveredList(), ...(Array.isArray(taken) ? taken : [])].filter(ok))];
+  setRecoveredList(urls);   // kept before reading, so a crash now loses nothing
+  const out = [], gone = [];
+  for (const u of urls) {
     try {
       const res = await fetch(u);
-      if (!res.ok) continue;
+      if (!res.ok) { gone.push(u); continue; }
       const blob = await res.blob();
-      out.push(new File([blob], u.split('/').pop(), { type: blob.type || 'image/jpeg', lastModified: Date.now() }));
-    } catch (e) { console.warn('recovered photo unreadable', e); }
+      const f = new File([blob], u.split('/').pop(), { type: blob.type || 'image/jpeg', lastModified: Date.now() });
+      recoveredUrl.set(f, u);
+      out.push(f);
+    } catch (e) { console.warn('recovered photo unreadable', e); gone.push(u); }
   }
+  if (gone.length) setRecoveredList(recoveredList().filter((u) => !gone.includes(u)));
   return out;
+}
+/** Recovered photos (from recoveredPhotos()) that were stored or discarded: they are not offered again. */
+export function forgetRecovered(files) {
+  const drop = new Set((files || []).map((f) => recoveredUrl.get(f)).filter(Boolean));
+  if (drop.size) setRecoveredList(recoveredList().filter((u) => !drop.has(u)));
+}
+const RECOVERED_KEY = 'garden.recovered';
+const recoveredUrl = new WeakMap();   // File → its page address
+function recoveredList() {
+  try { const v = JSON.parse(localStorage.getItem(RECOVERED_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function setRecoveredList(urls) {
+  try { if (urls.length) localStorage.setItem(RECOVERED_KEY, JSON.stringify(urls)); else localStorage.removeItem(RECOVERED_KEY); } catch (e) { /* storage off */ }
 }
 if (typeof window !== 'undefined') {
   window.GardenRecovered = function GardenRecovered() { window.dispatchEvent(new Event('garden:recovered')); return true; };

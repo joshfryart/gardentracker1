@@ -140,7 +140,7 @@ class GardenBridge(private val act: MainActivity) {
                 "Saved ${count(files.size)} to Downloads › $FOLDER"
             } else {
                 val (d, shared) = legacyDir(FOLDER)
-                val made = files.map { (f, _) -> f.copyTo(File(d, f.name), overwrite = true) }
+                val made = files.map { (f, _) -> replaceFile(f, File(d, f.name)) }
                 if (shared) scan(made)
                 if (shared) "Saved ${count(files.size)} to Downloads › $FOLDER"
                 else "Saved ${count(files.size)} to the app's own folder. Allow storage access to save to Downloads next time."
@@ -150,8 +150,10 @@ class GardenBridge(private val act: MainActivity) {
     }
 
     /**
-     * Backup: Downloads/Garden Journal/Backups. A file with the same name is rewritten (so one backup a day
+     * Backup: Downloads/Garden Journal/Backups. A file with the same name is replaced (so one backup a day
      * when the page names it by date), and only the newest 14 of this app's backups there are kept.
+     * The new file is written in full first and the old one removed only after that, so a failed backup never
+     * leaves the earlier good one cut short.
      * Files there stay when the app is uninstalled, so a backup can be restored after a reinstall.
      */
     @JavascriptInterface fun saveBackup(): String {
@@ -165,7 +167,7 @@ class GardenBridge(private val act: MainActivity) {
                 val col = MediaStore.Downloads.EXTERNAL_CONTENT_URI
                 val rel = Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER + "/Backups/"
                 // our own backups there, oldest first (other apps' files and those from before a reinstall are not listed)
-                class Mine(val name: String, val uri: Uri, var time: Long)
+                class Mine(var name: String, var uri: Uri, var time: Long)
                 val mine = mutableListOf<Mine>()
                 cr.query(col, arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.DATE_MODIFIED),
                     "${MediaStore.Downloads.RELATIVE_PATH}=?", arrayOf(rel), null)?.use { c ->
@@ -177,15 +179,21 @@ class GardenBridge(private val act: MainActivity) {
                 val now = System.currentTimeMillis() / 1000
                 for ((f, mime) in files) {
                     val hit = mine.firstOrNull { base(it.name) == f.name }
-                    if (hit != null) { write(hit.uri, f, "wt"); hit.time = now }   // "wt": truncate, so a smaller backup leaves no tail
-                    else mine.add(Mine(f.name, insertDownload(f, mime, rel), now))
+                    // A new, complete file first (Downloads may name it "… (1).json" while the old one is there);
+                    // only then the old one goes, and the new one takes back the plain name.
+                    val uri = insertDownload(f, mime, rel)
+                    if (hit == null) { mine.add(Mine(f.name, uri, now)); continue }
+                    if (runCatching { cr.delete(hit.uri, null, null) > 0 }.getOrDefault(false)) {
+                        runCatching { cr.update(uri, ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, f.name) }, null, null) }
+                        hit.uri = uri; hit.name = f.name; hit.time = now
+                    } else mine.add(Mine(f.name, uri, now))   // old one stays; the keep-14 rule removes it in time
                 }
                 mine.sortedWith(compareBy<Mine>({ it.time }, { base(it.name) })).dropLast(KEEP_BACKUPS)
                     .forEach { runCatching { cr.delete(it.uri, null, null) } }
                 "Backed up to Downloads › $FOLDER › Backups"
             } else {
                 val (d, shared) = legacyDir("$FOLDER/Backups")
-                val made = files.map { (f, _) -> f.copyTo(File(d, f.name), overwrite = true) }
+                val made = files.map { (f, _) -> replaceFile(f, File(d, f.name)) }
                 (d.listFiles() ?: arrayOf()).filter { it.isFile && it.name.startsWith(BACKUP_PREFIX) }
                     .sortedWith(compareBy<File>({ it.lastModified() }, { it.name }))
                     .dropLast(KEEP_BACKUPS).forEach { it.delete() }
@@ -244,6 +252,20 @@ class GardenBridge(private val act: MainActivity) {
         (act.contentResolver.openOutputStream(uri, mode) ?: error("could not open ${f.name}")).use { o ->
             f.inputStream().use { it.copyTo(o, BUF) }
         }
+    }
+
+    /**
+     * Android 8 and 9: copies src to dest through a hidden temporary file beside it, then renames that over dest,
+     * so an existing dest stays whole until the new copy is complete (and stays as it was if the copy fails).
+     */
+    private fun replaceFile(src: File, dest: File): File {
+        val tmp = File(dest.parentFile, ".${dest.name}.part")
+        try {
+            src.copyTo(tmp, overwrite = true)
+            // Renaming over an existing file normally just works; if not, copy the finished file over it.
+            if (!tmp.renameTo(dest)) tmp.copyTo(dest, overwrite = true)
+        } finally { if (tmp.exists()) tmp.delete() }
+        return dest
     }
 
     /**

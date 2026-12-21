@@ -216,17 +216,24 @@ img.ui3-photo__img{background-color:var(--rule)}
 .ui3-photo__danger{margin-top:var(--s8)}
 
 /* -- Settings -- */
-.view--settings > .section:first-child{margin-top:var(--s2)}
-.ui3-set > p + p{margin-top:6px}
+/* every section heading sits the same 24px below what is above it; the first one under the title a little less,
+   since the title's own line box already leaves room */
+.view--settings > .section{margin:var(--s6) 0 var(--s2)}
+.view--settings > .section:first-child{margin-top:var(--s3)}
+.ui3-set > p + p{margin-top:var(--s1)}
 .ui3-set__lead{font:var(--t-body);font-weight:500}
-.ui3-set__actions{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:14px}
+.ui3-set__text{font:var(--t-body);color:var(--faded)}
+.ui3-set__hint{margin-top:var(--s2)}
+.ui3-set__actions{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:var(--s4)}
 .ui3-set__actions .btn{flex:1 1 auto}
 .ui3-set__next{margin-top:var(--s3);font:var(--t-label);font-weight:400}
 .ui3-field-first{margin-top:0}
 .ui3-hour{font-family:var(--mono);font-weight:700}
-.ui3-bed{gap:var(--s3);min-height:64px}
+/* a bed is one quiet row: tap it to rename or delete (Delete lives at the bottom of that sheet) */
+button.ui3-bed{gap:var(--s3);min-height:64px;cursor:pointer}
+.ui3-bed .row__main{display:flex;flex-direction:column}
+.ui3-bed__edit{display:flex;flex:none;color:var(--faded);margin-right:2px}
 .ui3-n{font:700 14px/18px var(--mono)}
-.ui3-del{color:var(--rust);border-color:transparent}      /* four red boxes in a row outshouted the bed names; the rust bin alone still says delete */
 button.ui3-addbed{display:flex;align-items:center;gap:var(--s3);min-height:56px;color:var(--indigo);cursor:pointer}
 .ui3-addbed .row__title{font:var(--t-button)}
 .ui3-note{margin-top:var(--s2);font:var(--t-label)}
@@ -235,7 +242,6 @@ button.ui3-addbed{display:flex;align-items:center;gap:var(--s3);min-height:56px;
 .ui3-update .icon{margin-top:-1px}
 .ui3-update.is-available,.ui3-update.is-current{color:var(--verdigris)}
 .ui3-update.is-error{color:var(--rust)}
-.ui3-gap{margin-top:var(--s2)}
 .ui3-token{margin-top:var(--s4);border-top:1px solid var(--rule)}
 .ui3-token summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--target);list-style:none;cursor:pointer;font:var(--t-label)}
 .ui3-token summary::-webkit-details-marker{display:none}

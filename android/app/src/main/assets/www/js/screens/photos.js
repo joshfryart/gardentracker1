@@ -30,6 +30,7 @@
 
 import { html, raw, snack, starFresh, today, ymd, shortDate, shortDateYear, plantName, flowerArt, starButton, stamp, emptyState, menuSheet, sheet } from '../ui.js';
 import * as store from '../store.js';
+import * as bridge from '../bridge.js';
 
 /* ------------------------------------------------------------------ object URLs (always revoked) */
 
@@ -288,6 +289,8 @@ function recall(key) { try { return localStorage.getItem(key); } catch { return 
 /**
  * Photos the camera saved while Android had closed the app (bridge.recoveredPhotos()). Asks which plant they are of
  * (the plant the camera was opened for comes first) and stores them, with Undo. Resolves the new photo records.
+ * Only Add or Discard settles them (bridge.forgetRecovered): with no plants yet, or when the sheet is closed some
+ * other way (Back, another sheet), they stay waiting and are offered again next time.
  */
 export async function adoptRecovered(files) {
   if (!files || !files.length) return [];
@@ -301,11 +304,15 @@ export async function adoptRecovered(files) {
     body: html`<p>The phone closed the journal while the camera was open. ${n === 1 ? 'The photo was' : 'The photos were'} kept.</p>
       <label class="field"><span class="field__label">Photo of</span>
       <select class="input" name="plantId">${plants.map((p) => html`<option value="${p.id}" ${p.id === pick ? raw('selected') : ''}>${plantName(p)}</option>`)}</select></label>`,
-    actions: [{ label: 'Discard', value: null }, { label: n === 1 ? 'Add photo' : 'Add photos', value: 'add', kind: 'primary', icon: 'camera' }],
+    actions: [{ label: 'Discard', value: 'discard' }, { label: n === 1 ? 'Add photo' : 'Add photos', value: 'add', kind: 'primary', icon: 'camera' }],
   });
+  if (!res) return [];   // closed without a choice: keep them for next time
+  if (res.action === 'discard') { remember(CAMERA_FOR, null); bridge.forgetRecovered(files); return []; }
+  if (!res.data.plantId) return [];
+  const added = await storeFiles(files, res.data.plantId);
   remember(CAMERA_FOR, null);
-  if (!res || !res.data.plantId) return [];
-  return storeFiles(files, res.data.plantId);
+  bridge.forgetRecovered(files);
+  return added;
 }
 
 async function storeFiles(files, plantId) {

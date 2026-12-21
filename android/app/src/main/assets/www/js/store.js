@@ -518,6 +518,7 @@ export async function checkBackup(src, { onProgress } = {}) {
   const info = { app: undefined, version: undefined, exported: undefined, counts: {}, records: {}, blobIds: new Set(), blobItems: 0, arrays: new Set() };
   for (const s of DATA_STORES) info.records[s] = [];
   info.counts.blobs = 0;
+  const readAt = Date.now();
   if (isBlob(src)) { info.size = src.size; info.lastModified = src.lastModified; }
   const ours = () => info.app === 'garden-journal';
   const seen = new Set();
@@ -557,6 +558,10 @@ export async function checkBackup(src, { onProgress } = {}) {
   if (!ours() || !info.arrays.has('plants')) throw backupError('foreign');
   if (Number(info.version) > DB_VERSION) throw backupError('newer');
   if (info.blobsBad) throw backupError('damaged');
+  // A picked file with no modified time of its own (some content:// files) reports "now" on every read, so its
+  // lastModified is no way to tell a changed file. When it moved during this read (or reads as the very moment the
+  // read began, too quick to move on a small file), keep only the size check.
+  if (isBlob(src) && (src.lastModified !== info.lastModified || info.lastModified >= readAt - 1000)) info.lastModified = null;
   return info;
 }
 
@@ -582,7 +587,7 @@ const isQuota = (e) => !!e && (e.name === 'QuotaExceededError' || /quota|space/i
  */
 export async function restoreBackup(src, info, { replace = false, onProgress } = {}) {
   if (!info || !info.records) throw new Error('restoreBackup needs the result of checkBackup');
-  if (isBlob(src) && (src.size !== info.size || src.lastModified !== info.lastModified)) throw backupError('changed');
+  if (isBlob(src) && (src.size !== info.size || (info.lastModified != null && src.lastModified !== info.lastModified))) throw backupError('changed');
   const db = await open();
   const before = new Set(await req(db.transaction('blobs').objectStore('blobs').getAllKeys()));
   const added = [];   // ids this restore wrote that were not there before (removed again on failure)

@@ -11,6 +11,7 @@ import { rerender } from '../app.js';
 
 let lastUpdate = null;   // { state, text, at } from the most recent check
 let checking = false;
+let checkSeq = 0;        // which update check is running, so an older check's timeout cannot end a newer one
 let busy = '';           // 'backup' | 'check' | 'restore' while one runs (survives the re-render its own writes cause)
 
 window.GardenUpdate = function GardenUpdate(state, text) {
@@ -160,14 +161,15 @@ async function restore() {
   }
 }
 
-async function bedSheet({ title, name = '', label }) {
+// Add a bed, or edit one (rename, with Delete bed at the bottom). Resolves { action: 'save', name } | { action: 'delete' } | null.
+async function bedSheet({ title, name = '', label, canDelete = false }) {
   const beds = await store.all('beds');
   const res = await sheet({
     title,
     body: html`<label class="field"><span class="field__label">Bed name</span>
       <input class="input" name="name" value="${name}" maxlength="60" autocomplete="off" autocapitalize="sentences" autofocus placeholder="Herb pots"></label>`,
     actions: [
-      { label: 'Cancel', value: null },
+      canDelete ? { label: 'Delete bed', value: 'delete', kind: 'danger', icon: 'trash' } : { label: 'Cancel', value: null },
       {
         label, value: 'save', kind: 'primary',
         validate: (d) => {
@@ -179,7 +181,8 @@ async function bedSheet({ title, name = '', label }) {
       },
     ],
   });
-  return res && res.action === 'save' ? res.data.name.trim() : null;
+  if (!res) return null;
+  return res.action === 'delete' ? { action: 'delete' } : { action: 'save', name: res.data.name.trim() };
 }
 
 async function deleteBed(bed) {
@@ -219,7 +222,6 @@ export async function render(root) {
     store.all('beds'), store.all('plants'), store.setting('reminderHour', 8), store.setting('lastBackup', null),
     store.setting('exampleLoaded', false), store.get('settings', 'updateToken'),
   ]);
-  const photoCount = (await store.all('photos')).length;
   const perBed = new Map(beds.map((b) => [b.id, 0]));
   for (const p of plants) if (perBed.has(p.bedId)) perBed.set(p.bedId, perBed.get(p.bedId) + 1);
   const unbedded = plants.filter((p) => !perBed.has(p.bedId)).length;
@@ -239,27 +241,25 @@ export async function render(root) {
     <h2 class="section">Backup</h2>
     <section class="label label--pad ui3-set" aria-label="Backup">
       <p class="ui3-set__lead">${lb
-        ? html`Last backup <span class="date">${lb.day}</span> at <span class="date">${lb.time}</span>`
+        ? html`Last backup <span class="date">${lb.day}</span> at <span class="date">${lb.time}</span>.${stale && plants.length ? ' Time for a new one.' : ''}`
         : 'No backup yet.'}</p>
-      <p class="meta">${stale && plants.length ? 'Back up every week or two in the season, and before a new phone. ' : ''}A backup holds every plant, reminder, bloom record and photo (${photoCount} now). It goes to Downloads/Garden Journal/Backups, and the newest 14 are kept.</p>
+      <p class="ui3-set__text">A backup keeps every plant, reminder, bloom record and photo.</p>
       <div class="ui3-set__actions">
         <button type="button" class="btn btn--primary" data-act="backup"${busy ? ' disabled' : ''}>${icon('download', { size: 'md' })}<span>${busy === 'backup' ? 'Backing up…' : 'Back up now'}</span></button>
         <button type="button" class="btn btn--secondary" data-act="restore"${busy ? ' disabled' : ''}>${icon('upload', { size: 'md' })}<span>${busy === 'restore' || busy === 'check' ? progressText || (busy === 'check' ? 'Checking backup…' : 'Restoring…') : 'Restore a backup'}</span></button>
       </div>
+      <p class="field__hint ui3-set__hint">Saved in Downloads/Garden Journal/Backups. The newest 14 are kept.</p>
     </section>
 
     <h2 class="section">Beds</h2>
     <ul class="label rows ui3-beds" aria-label="Beds">
       ${beds.map((b) => {
         const n = perBed.get(b.id);
-        return html`<li class="row ui3-bed">
+        return html`<li><button type="button" class="row ui3-bed" data-bed-edit="${b.id}">
           <span class="hole" aria-hidden="true"></span>
-          <div class="row__main"><div class="row__title">${b.name}</div><div class="row__sub">${n ? html`<span class="count ui3-n">${n}</span> ${n === 1 ? 'plant' : 'plants'}` : 'No plants yet'}</div></div>
-          <div class="row__actions">
-            <button type="button" class="btn btn--icon btn--snooze" data-bed-edit="${b.id}" aria-label="Rename ${b.name}">${icon('edit')}</button>
-            <button type="button" class="btn btn--icon btn--snooze ui3-del" data-bed-del="${b.id}" aria-label="Delete ${b.name}">${icon('trash')}</button>
-          </div>
-        </li>`;
+          <span class="row__main"><span class="sr-only">Edit </span><span class="row__title">${b.name}</span><span class="sr-only">, </span><span class="row__sub">${n ? html`<span class="count ui3-n">${n}</span> ${n === 1 ? 'plant' : 'plants'}` : 'No plants yet'}</span></span>
+          <span class="ui3-bed__edit" aria-hidden="true">${icon('edit', { size: 'md' })}</span>
+        </button></li>`;
       })}
       <li><button type="button" class="row ui3-addbed" data-act="addbed">${icon('plus')}<span class="row__title">Add a bed</span></button></li>
     </ul>
@@ -285,10 +285,10 @@ export async function render(root) {
     <h2 class="section">Example garden</h2>
     <section class="label label--pad ui3-set" aria-label="Example garden">
       ${example && exPlants
-        ? html`<p>The example garden is in the journal: ${exPlants} plants with three years of bloom records and their reminders.</p>
-          <p class="meta">Removing it takes out only the example plants and anything added to them. Your own plants and beds stay.</p>
+        ? html`<p class="ui3-set__lead">The example garden is in the journal: ${plural(exPlants, 'plant')}.</p>
+          <p class="ui3-set__text">Removing it leaves your own plants and beds as they are.</p>
           <div class="ui3-set__actions"><button type="button" class="btn btn--danger" data-act="clear-example">${icon('trash', { size: 'md' })}Remove example garden</button></div>`
-        : html`<p>Ten sample plants in four beds, with reminders and three years of bloom records, to see how the journal works.</p>
+        : html`<p class="ui3-set__text">Ten sample plants in four beds, with three years of bloom records, to see how the journal works.</p>
           <div class="ui3-set__actions"><button type="button" class="btn btn--secondary" data-act="load-example">${icon('sprout', { size: 'md' })}Load example garden</button></div>`}
     </section>
 
@@ -324,25 +324,21 @@ export async function render(root) {
   });
 
   root.addEventListener('click', async (e) => {
-    const t = e.target.closest('[data-act],[data-bed-edit],[data-bed-del]');
+    const t = e.target.closest('[data-act],[data-bed-edit]');
     if (!t) return;
     if (t.dataset.bedEdit) {
       const bed = beds.find((b) => b.id === t.dataset.bedEdit);
       if (!bed) return;
-      const name = await bedSheet({ title: 'Rename bed', name: bed.name, label: 'Save' });
-      if (name && name !== bed.name) { await store.put('beds', { ...bed, name }); snack(`Renamed to ${name}.`); }
-      return;
-    }
-    if (t.dataset.bedDel) {
-      const bed = beds.find((b) => b.id === t.dataset.bedDel);
-      if (bed) await deleteBed(bed);
+      const res = await bedSheet({ title: 'Edit bed', name: bed.name, label: 'Save', canDelete: true });
+      if (res?.action === 'delete') await deleteBed(bed);
+      else if (res && res.name !== bed.name) { await store.put('beds', { ...bed, name: res.name }); snack(`Renamed to ${res.name}.`); }
       return;
     }
     switch (t.dataset.act) {
       case 'backup': return backupNow(t);
       case 'restore': return restore();
       case 'addbed': {
-        const name = await bedSheet({ title: 'Add a bed', label: 'Add bed' });
+        const name = (await bedSheet({ title: 'Add a bed', label: 'Add bed' }))?.name;
         if (name) {
           const order = beds.reduce((m, b) => Math.max(m, b.order ?? 0), -1) + 1;
           await store.put('beds', { name, order });
@@ -374,6 +370,7 @@ export async function render(root) {
           return;
         }
         checking = true;
+        const seq = ++checkSeq;
         t.disabled = true;
         t.lastChild.textContent = 'Checking…';
         lastUpdate = null;
@@ -383,7 +380,8 @@ export async function render(root) {
         const tok = await store.get('settings', 'updateToken');
         if (tok && typeof tok.value === 'string') bridge.checkUpdate(tok.value);
         else if (window.GardenApp && typeof window.GardenApp.checkUpdate === 'function') window.GardenApp.checkUpdate(undefined);
-        setTimeout(() => { if (checking) window.GardenUpdate('error', 'No answer from the update check. Try again when you are online.'); }, 30000);
+        // the shell itself may take up to ~40 s on a slow line (10 s connect + 30 s read), more with a redirect
+        setTimeout(() => { if (checking && seq === checkSeq) window.GardenUpdate('error', 'No answer from the update check. Try again when you are online.'); }, 90000);
         return;
       }
       default:
