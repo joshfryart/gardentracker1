@@ -61,6 +61,8 @@ export function navigate(hash, { replace = false } = {}) {
 /** In-app Back: closes a sheet, else steps back, else goes to Today. Returns false when there is nothing left (the app may close). */
 export function goBack() {
   if (sheetOpen()) { closeSheet(); return true; }
+  // a screen can take Back first (leave a selection mode); its onBack() returns true when it did
+  if (current && typeof current.onBack === 'function') { try { if (current.onBack()) return true; } catch (e) { console.warn(e); } }
   if (depth > 0) { history.back(); return true; }
   if (parseHash(location.hash).name !== 'today') { navigate(HOME, { replace: true }); return true; }
   return false;
@@ -123,14 +125,33 @@ async function show(name, params, { scrollTop = 0, focus = false } = {}) {
 
   if (current && typeof current.unmount === 'function') { try { current.unmount(); } catch (e) { console.warn(e); } }
   const view = $('view');
+  const keep = !focus && sameScreen(name, params) ? focusKey(view) : null; // a re-render must not drop keyboard focus
   view.replaceChildren(root);
   view.scrollTop = scrollTop;
-  current = { hash: params.hash, name, params, unmount: result.unmount };
+  current = { hash: params.hash, name, params, unmount: result.unmount, onBack: result.onBack };
   renderedDay = today();
 
   applyChrome(name, def, result);
   if (typeof result.mounted === 'function') { try { result.mounted(root); } catch (e) { console.error(e); } }
   if (focus && !sheetOpen()) view.focus({ preventScroll: true });
+  else if (keep && !sheetOpen()) refocus(root, keep);
+}
+
+function sameScreen(name, params) { return !!current && current.name === name && current.hash === params.hash; }
+/** A selector that finds "the same" control in the next render: its id, or its data-* attributes. */
+function focusKey(view) {
+  const a = document.activeElement;
+  if (!a || a === view || !view.contains(a)) return null;
+  if (a.id) return { sel: `#${CSS.escape(a.id)}`, caret: a.selectionStart ?? null };
+  const data = [...a.attributes].filter((x) => x.name.startsWith('data-')).map((x) => `[${x.name}="${CSS.escape(x.value)}"]`).join('');
+  return data ? { sel: a.tagName.toLowerCase() + data, caret: null } : null;
+}
+function refocus(root, { sel, caret }) {
+  let el = null;
+  try { el = root.querySelector(sel); } catch { return; }
+  if (!el || el.disabled) return;
+  el.focus({ preventScroll: true });
+  if (caret != null && typeof el.setSelectionRange === 'function') { try { el.setSelectionRange(caret, caret); } catch { /* not a text field */ } }
 }
 
 /* ------------------------------------------------------------------ header, nav, FAB */
@@ -202,6 +223,17 @@ function applyTheme() {
 
 /* ------------------------------------------------------------------ boot */
 
+/** Camera photos Android kept while it had closed the app: ask which plant they belong to. */
+async function adoptRecovered() {
+  try {
+    if (typeof bridge.recoveredPhotos !== 'function') return;
+    const files = await bridge.recoveredPhotos();
+    if (!files || !files.length) return;
+    const photos = await import('./screens/photos.js');
+    await photos.adoptRecovered(files);
+  } catch (e) { console.warn('recovered photos', e); }
+}
+
 let rerenderQueued = false;
 function queueRerender() {
   if (rerenderQueued) return;
@@ -227,11 +259,18 @@ function boot() {
     if (document.visibilityState !== 'visible') return;
     const themeChanged = applyTheme();
     bridge.scheduleReminders().catch((e) => console.warn(e));   // keep the 30-day window rolling
-    if (themeChanged || renderedDay !== today()) queueRerender(); // a new day: Today must not show yesterday
+    // a new day: Today must not show yesterday; Settings shows whether notifications were just turned on
+    if (themeChanged || renderedDay !== today() || (current && current.name === 'settings')) queueRerender();
   });
 
+  // left open past midnight with no other event, Today must still turn the page
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && renderedDay && renderedDay !== today()) queueRerender();
+  }, 30000);
+
   window.__store = store; // used by the CI smoke test (tools/smoke.mjs)
-  route(false).finally(() => { document.body.dataset.ready = '1'; });
+  route(false).finally(() => { document.body.dataset.ready = '1'; adoptRecovered(); });
+  window.addEventListener('garden:recovered', () => adoptRecovered()); // bridge.js fires it when the shell hands one over
   bridge.scheduleReminders().catch((e) => console.warn(e));
 }
 

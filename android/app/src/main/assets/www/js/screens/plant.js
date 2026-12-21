@@ -12,7 +12,7 @@ import * as store from '../store.js';
 import * as bridge from '../bridge.js';
 import { navigate, goBack } from '../app.js';
 import { predictSeason } from './predict.js';                                  // UI2: same predictions as the Bloom chart
-import { addPhotos, photoStrip, starClick, scrollStripToEnd, prepareImage, urlCache } from './photos.js'; // UI3: one photo pipeline
+import { addPhotos, photoStrip, starClick, scrollStripToEnd, prepareImage, urlCache, photoDate } from './photos.js'; // UI3: one photo pipeline
 
 /* ================================================================== dates said the way he says them */
 
@@ -47,8 +47,8 @@ export function predictYear(blooms, year, rec = null) {
  */
 export function bloomFacts(blooms, T = today()) {
   const year = Number(T.slice(0, 4));
-  const rec = blooms.find((b) => b.year === year) || null;
-  const last = blooms.find((b) => b.year === year - 1) || null;
+  const rec = blooms.find((b) => +b.year === year) || null;
+  const last = blooms.find((b) => +b.year === year - 1) || null;
   const pred = predictYear(blooms, year, rec);
   const f = { year, rec, last, pred, state: 'none', day: 0 };
   if (!blooms.length) return f;
@@ -308,6 +308,15 @@ export async function editReminder({ reminder = null, target = reminder?.target,
       ${reminder ? html`<label class="check"><input type="checkbox" name="active" ${r.active !== false ? raw('checked') : ''}>Remind me</label>` : ''}`,
     actions,
     onOpen(body) {
+      // a new interval counts on from the day it was last done, unless he has picked the date himself
+      const every = body.querySelector('[name=everyDays]'), due = body.querySelector('[name=nextDue]');
+      let dateTouched = false;
+      due.addEventListener('input', () => { dateTouched = true; });
+      every.addEventListener('input', () => {
+        const n = Number(every.value);
+        if (!reminder || !reminder.lastDone || dateTouched || !Number.isInteger(n) || n < 1 || n > 365) return;
+        due.value = n === Number(reminder.everyDays) ? reminder.nextDue : addDays(ymd(new Date(reminder.lastDone)), n);
+      });
       body.addEventListener('change', (e) => {
         if (e.target.name !== 'kind') return;
         const other = body.querySelector('[data-other]');
@@ -396,13 +405,13 @@ export async function render(root, params) {
   }
 
   /* ---- bloom history: one row per year on a shared calendar, so the years line up ---- */
-  const years = [...new Set([facts.year, ...blooms.map((b) => b.year)])].filter((y) => y <= facts.year).sort((a, b) => b - a).slice(0, 3);
+  const years = [...new Set([facts.year, ...blooms.map((b) => +b.year)])].filter((y) => y <= facts.year).sort((a, b) => b - a).slice(0, 3);
   const showThisYear = !!(facts.rec?.open || facts.pred.open);
   const rowsFor = years.filter((y) => y !== facts.year || showThisYear);
   let history = '', histPred = false, histPeak = false;
   if (blooms.length) {
     const spans = rowsFor.map((y) => {
-      const rec = blooms.find((b) => b.year === y) || null;
+      const rec = blooms.find((b) => +b.year === y) || null;
       const pred = y === facts.year ? facts.pred : null;
       const a = rec?.open || pred?.open, z = rec?.end || pred?.end || rec?.peak || pred?.peak || a;
       return { y, rec, pred, a, z };
@@ -448,12 +457,12 @@ export async function render(root, params) {
   root.innerHTML = html`
     <div class="lead ui1-lead">
       <div class="print print--lead tilt-l">${leadUrl
-        ? html`<img class="print__img" src="${leadUrl}" alt="${name}, ${lead.date ? shortDate(lead.date) : ''}">`
+        ? html`<img class="print__img" src="${leadUrl}" alt="${name}, ${lead.date ? photoDate(lead.date, T) : ''}">`
         : flowerArt(plant.color, { cls: 'print__img', label: `No photo of ${name} yet` })}</div>
       <span class="tape tape--l"></span><span class="tape tape--r"></span>
       <button type="button" class="btn btn--icon btn--float lead__back" data-act="back" aria-label="Back">${icon('back')}</button>
       <button type="button" class="btn btn--icon btn--float lead__more" data-act="more" aria-label="More options for ${name}">${icon('more')}</button>
-      ${lead ? starButton(lead.starred, { large: true, id: lead.id, label: `${plant.name}, ${shortDate(lead.date)}` }) : ''}
+      ${lead ? starButton(lead.starred, { large: true, id: lead.id, label: `${plant.name}, ${photoDate(lead.date, T)}` }) : ''}
     </div>
 
     <h1 class="plant-name ui1-name">${name}</h1>
@@ -527,7 +536,7 @@ export async function render(root, params) {
       if (done) { freshStamp = t.dataset.watered; snack(`${doneWord(r)}. Next ${nearDate(addDays(T, r.everyDays))}.`, { undo: () => store.undoDone(done.id) }); }
       return;
     }
-    if (t.dataset.mark) { markBloom(plant, facts, t.dataset.mark); }
+    if (t.dataset.mark) { t.disabled = true; markBloom(plant, facts, t.dataset.mark); }
   });
 
   return {
@@ -539,10 +548,17 @@ export async function render(root, params) {
   };
 }
 
+let marking = false; // one mark at a time: a double tap must not write two rows for the same season
 /** Mark open / peak / end today for this year's record, with undo. */
 async function markBloom(plant, facts, field) {
+  if (marking) return;
+  marking = true;
+  try { await markBloomNow(plant, facts, field); } finally { marking = false; }
+}
+async function markBloomNow(plant, facts, field) {
   const T = today();
-  const before = facts.rec;
+  // read the season fresh: the page may be a render behind
+  const before = (await store.byIndex('blooms', 'plantId', plant.id)).find((b) => +b.year === facts.year) || null;
   const rec = before ? { ...before } : { plantId: plant.id, year: facts.year, open: null, peak: null, end: null };
   if (field === 'open') rec.open = T;
   if (field === 'peak') { rec.peak = T; if (!rec.open) rec.open = T; }
@@ -557,16 +573,16 @@ async function deletePlantFlow(plant, nPhotos, nRems) {
   const bits = [];
   if (nPhotos) bits.push(`${nPhotos} photo${nPhotos === 1 ? '' : 's'}`);
   if (nRems) bits.push(`${nRems} reminder${nRems === 1 ? '' : 's'}`);
-  bits.push('its bloom dates');
+  bits.push('bloom dates');
   const list = bits.length > 1 ? `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}` : bits[0];
   const ok = await confirmSheet({
     title: `Delete ${plantName(plant)}?`,
-    text: `Its ${list} go with it. This can’t be undone.`,
+    text: `Its ${list} go with it. You can undo right after.`,
     confirmLabel: 'Delete plant',
     danger: true,
   });
   if (!ok) return;
-  await store.deletePlant(plant.id);
+  const snap = await store.deletePlant(plant.id);
   navigate('#plants', { replace: true });
-  snack(`${plant.name} deleted.`);
+  snack(`${plant.name} deleted.`, { undo: () => store.restore(snap) });
 }

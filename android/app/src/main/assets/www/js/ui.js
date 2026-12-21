@@ -368,6 +368,8 @@ function fill(node, content) {
  */
 export function sheet({ title = '', body = '', actions = [], onOpen = null, dismissable = true } = {}) {
   closeSheet();
+  // whatever had focus gets it back when the sheet closes (or the view, if a re-render replaced it)
+  const opener = typeof document !== 'undefined' ? document.activeElement : null;
   return new Promise((resolve) => {
     const layer = document.getElementById('sheet-layer') || document.body;
     const dialog = el('dialog', { class: 'sheet', 'aria-labelledby': 'sheet-title' });
@@ -387,6 +389,10 @@ export function sheet({ title = '', body = '', actions = [], onOpen = null, dism
       if (openSheet && openSheet.dialog === dialog) openSheet = null;
       try { dialog.close(); } catch { /* not open */ }
       dialog.remove();
+      if (!openSheet) {
+        const back = opener && opener !== document.body && opener.isConnected ? opener : document.getElementById('view');
+        if (back && typeof back.focus === 'function') back.focus({ preventScroll: true });
+      }
       resolve(result);
     }
     function collect() {
@@ -432,6 +438,15 @@ export function sheet({ title = '', body = '', actions = [], onOpen = null, dism
     }
     dialog.append(form);
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); if (dismissable) done(null); });
+    dialog.addEventListener('keydown', (e) => { // keep Tab inside the sheet
+      if (e.key !== 'Tab') return;
+      const f = [...dialog.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')]
+        .filter((x) => !x.disabled && !x.hidden && x.getClientRects().length);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1], a = document.activeElement;
+      if (e.shiftKey && (a === first || !dialog.contains(a) || a === dialog.querySelector('.sheet__title'))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (a === last || !dialog.contains(a))) { e.preventDefault(); first.focus(); }
+    });
     dialog.addEventListener('click', (e) => { if (e.target === dialog && dismissable) done(null); }); // scrim tap
     layer.append(dialog);
     openSheet = { dialog, close: done };

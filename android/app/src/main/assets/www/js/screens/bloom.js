@@ -282,7 +282,7 @@ export async function render(root, params) {
   });
 
   const yearSwitch = years.length > 1 ? el('div', { class: 'chips bl-years', role: 'group', 'aria-label': 'Season' },
-    years.slice(0, 4).map((y) => el('button', {
+    years.map((y) => el('button', {
       type: 'button', class: 'chip chip--year', 'aria-pressed': y === year ? 'true' : 'false',
       onclick: () => navigate(y === thisYear ? '#bloom' : `#bloom?year=${y}`, { replace: true }),
     }, String(y)))) : null;
@@ -306,7 +306,8 @@ export async function render(root, params) {
       if (markId && !handled.has(params.hash)) {
         handled.add(params.hash);
         navigate(year === thisYear ? '#bloom' : `#bloom?year=${year}`, { replace: true });
-        markBloom({ plantId: markId });
+        if (plants.some((p) => p.id === markId)) markBloom({ plantId: markId });
+        else snack('That plant is not in the journal any more.');
       }
     },
   };

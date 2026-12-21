@@ -11,15 +11,15 @@ const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0
 
 export async function render(root) {
   const T = today();
-  const [plants, beds, reminders, blooms, photos, exampleLoaded] = await Promise.all([
-    store.all('plants'), store.all('beds'), store.all('reminders'), store.all('blooms'), store.all('photos'), store.setting('exampleLoaded', false),
+  const [plants, beds, reminders, blooms, photos] = await Promise.all([
+    store.all('plants'), store.all('beds'), store.all('reminders'), store.all('blooms'), store.all('photos'),
   ]);
 
   if (!plants.length) {
     root.innerHTML = html`${emptyState({
       title: 'No plants yet.',
       text: 'Add a plant to give it a page: its photos, watering and feeding, and the days it blooms.',
-      actions: html`<button type="button" class="btn btn--primary" data-act="add">${icon('plus', { size: 'md' })}Add a plant</button>${exampleLoaded ? '' : html`<button type="button" class="btn btn--secondary" data-act="example">Load example garden</button>`}`,
+      actions: html`<button type="button" class="btn btn--primary" data-act="add">${icon('plus', { size: 'md' })}Add a plant</button><button type="button" class="btn btn--secondary" data-act="example">Load example garden</button>`,
     })}`;
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('button[data-act]');

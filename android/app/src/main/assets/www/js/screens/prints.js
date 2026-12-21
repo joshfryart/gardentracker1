@@ -194,6 +194,15 @@ export async function render(root) {
   return {
     title: 'Print picks',
     fab: null,
-    unmount: () => cache.release(gen),
+    // Back leaves pick mode before it leaves the screen; leaving the screen drops the half-made pick
+    onBack() {
+      if (!ui.picking) return false;
+      ui.picking = false; ui.picked.clear(); rerender();
+      return true;
+    },
+    unmount: () => {
+      cache.release(gen);
+      if (!/^#prints(\?|$)/.test(location.hash)) { ui.picking = false; ui.picked.clear(); }
+    },
   };
 }

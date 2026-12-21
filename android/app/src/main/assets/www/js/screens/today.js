@@ -109,7 +109,7 @@ export async function render(root) {
   let nextYear = false;
   if (!next && !inBloom.length) { // the season is over: look to next year
     const y = Number(T.slice(0, 4)) + 1;
-    next = plants.map((p) => ({ p, f: { pred: predictYear(bloomsBy.get(p.id) || [], y), last: (bloomsBy.get(p.id) || []).find((b) => b.year === y - 1) } }))
+    next = plants.map((p) => ({ p, f: { pred: predictYear(bloomsBy.get(p.id) || [], y), last: (bloomsBy.get(p.id) || []).find((b) => +b.year === y - 1) } }))
       .filter(({ f }) => f.pred.open).sort((a, b) => a.f.pred.open.localeCompare(b.f.pred.open))[0];
     nextYear = !!next;
   }

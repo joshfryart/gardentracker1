@@ -28,7 +28,7 @@
 // print quality is untouched); `thumb` is 480px q .82. Photo dates come from the camera's EXIF date when there is
 // one, else the file's date, never later than today.
 
-import { html, snack, today, ymd, shortDate, shortDateYear, plantName, flowerArt, starButton, stamp, emptyState, menuSheet } from '../ui.js';
+import { html, raw, snack, today, ymd, shortDate, shortDateYear, plantName, flowerArt, starButton, stamp, emptyState, menuSheet, sheet } from '../ui.js';
 import * as store from '../store.js';
 
 /* ------------------------------------------------------------------ object URLs (always revoked) */
@@ -251,8 +251,42 @@ export async function addPhotos(plantId, { capture = null } = {}) {
     if (!pick) return [];
     cam = pick === 'camera';
   }
+  // Android may close the app while the camera is open; remember whose photo it was so it can be put back (adoptRecovered)
+  if (cam) remember(CAMERA_FOR, plantId);
   const files = await pickFiles({ capture: cam });
+  if (cam) remember(CAMERA_FOR, null);
   if (!files.length) return [];
+  return storeFiles(files, plantId);
+}
+
+const CAMERA_FOR = 'garden.cameraFor';
+function remember(key, v) { try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage off */ } }
+function recall(key) { try { return localStorage.getItem(key); } catch { return null; } }
+
+/**
+ * Photos the camera saved while Android had closed the app (bridge.recoveredPhotos()). Asks which plant they are of
+ * (the plant the camera was opened for comes first) and stores them, with Undo. Resolves the new photo records.
+ */
+export async function adoptRecovered(files) {
+  if (!files || !files.length) return [];
+  const plants = await store.all('plants');
+  if (!plants.length) return [];
+  const want = recall(CAMERA_FOR);
+  const pick = plants.some((p) => p.id === want) ? want : plants[0].id;
+  const n = files.length;
+  const res = await sheet({
+    title: n === 1 ? 'Keep the photo you took?' : `Keep the ${n} photos you took?`,
+    body: html`<p>The phone closed the journal while the camera was open. ${n === 1 ? 'The photo was' : 'The photos were'} kept.</p>
+      <label class="field"><span class="field__label">Photo of</span>
+      <select class="input" name="plantId">${plants.map((p) => html`<option value="${p.id}" ${p.id === pick ? raw('selected') : ''}>${plantName(p)}</option>`)}</select></label>`,
+    actions: [{ label: 'Discard', value: null }, { label: n === 1 ? 'Add photo' : 'Add photos', value: 'add', kind: 'primary', icon: 'camera' }],
+  });
+  remember(CAMERA_FOR, null);
+  if (!res || !res.data.plantId) return [];
+  return storeFiles(files, res.data.plantId);
+}
+
+async function storeFiles(files, plantId) {
   if (files.length > 1) snack(`Adding ${files.length} photos…`, { duration: 60000 });
   const { added, failed } = await store.batch(() => importFiles(files, plantId));
   if (added.length) {

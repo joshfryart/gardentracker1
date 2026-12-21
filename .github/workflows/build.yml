@@ -25,6 +25,10 @@ jobs:
         working-directory: .
         run: node tools/check-offline.mjs android/app/src/main/assets/www
 
+      - name: Bridge contract (page's GardenApp calls match the Kotlin methods and callbacks)
+        working-directory: .
+        run: node tools/check-bridge.mjs android/app/src/main/assets/www android/app/src/main/java
+
       - name: Page smoke test in Chrome
         working-directory: .
         run: |

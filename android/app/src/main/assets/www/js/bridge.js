@@ -1,5 +1,8 @@
 // Garden Journal — Android bridge wrapper (lead). Matches the Kotlin `GardenApp` JavascriptInterface in TEAM.md.
 // Every call has a browser fallback, so the page runs in plain Chrome for tests.
+// CI runs tools/check-bridge.mjs: every GardenApp method used here must exist in GardenBridge.kt with the same
+// number of arguments (Android's bridge finds a method by name AND argument count), and every window.Garden*
+// callback the Kotlin side calls must be defined by the page.
 
 import { today, addDays, parseDate, careSummary, plantName, KIND } from './ui.js';
 import * as store from './store.js';
@@ -17,7 +20,9 @@ function call(name, ...args) {
 
 /**
  * Pure: turn reminders into alarms for the next `days` days, ONE per day.
- * Returns [{ id, at (epoch ms), title, text }], e.g. title "3 to water, 1 to feed", text "Water: Back steps pots, Front bed…".
+ * Returns [{ id, at (epoch ms), day "YYYY-MM-DD", hour, title, text }], e.g. title "3 to water, 1 to feed",
+ * text "Water: Back steps pots, Front bed…". day + hour let Android move the alarm to the new local morning
+ * when the phone changes time zone while the app is closed.
  * A reminder first fires on the first morning on or after max(nextDue, snoozedUntil) whose alarm time is still ahead
  * (so something overdue and still not done pings again tomorrow morning), then every everyDays after that.
  */
@@ -53,7 +58,7 @@ export function buildAlarms({ reminders = [], plants = [], beds = [], hour = 8, 
       const names = rs.map((r) => (kind === 'other' && r.label ? `${r.label} ${nameOf(r)}`.trim() : nameOf(r))).filter(Boolean);
       groups.push(kind === 'other' ? names.join(', ') : `${KIND[kind].verb}: ${names.join(', ')}`);
     }
-    out.push({ id: Number(day.replace(/-/g, '')), at: at(day), title: careSummary(list), text: groups.join('. ') });
+    out.push({ id: Number(day.replace(/-/g, '')), at: at(day), day, hour: hr, title: careSummary(list), text: groups.join('. ') });
   }
   return out;
 }
@@ -74,6 +79,13 @@ export async function scheduleReminders() {
 }
 /** Ask for notification permission (Android asks once). In a browser: does nothing. */
 export function askNotify() { call('askNotify'); }
+/**
+ * Can garden reminders show? 'on' | 'off' (he said no, or turned them off in the phone's settings) | 'unknown' (browser).
+ * Android shows its question at most twice; after that askNotify() does nothing, so offer openNotifySettings() for 'off'.
+ */
+export function notifyState() { const v = call('notifyState'); return v === 'on' || v === 'off' ? v : 'unknown'; }
+/** Open the phone's notification settings for Garden Journal. Browser: does nothing. */
+export function openNotifySettings() { call('openNotifySettings'); }
 
 /* ------------------------------------------------------------------ theme + system bars */
 
@@ -86,6 +98,22 @@ export function isNight() {
 }
 /** Tell Android whether the bars sit on a dark ground (so it picks light icons). */
 export function setBars(dark) { call('setBars', !!dark); }
+
+// The shell calls window.GardenLook() when night mode or the font size changes while the app is open (Android does
+// not restart the page for that). app.js may define its own; this stand-in re-applies the theme and asks for a redraw.
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.GardenLook) {
+  window.GardenLook = function GardenLook() {
+    const night = isNight();
+    const want = night ? 'dark' : 'light';
+    const root = document.documentElement;
+    setBars(night);
+    if (root.dataset.theme && root.dataset.theme !== want) {
+      root.dataset.theme = want;
+      window.dispatchEvent(new Event('change'));   // app.js re-renders on a window 'change' (as after a store write)
+    }
+    return true;
+  };
+}
 
 /* ------------------------------------------------------------------ files out */
 
@@ -178,9 +206,44 @@ export async function saveBackup({ photos = true } = {}) {
   return msg || 'Backup saved';
 }
 
+/* ------------------------------------------------------------------ camera photos after a restart */
+
+/**
+ * Android may close the app while the camera is open (low memory). The photo is kept, but the page that asked for it
+ * is gone. This hands over such photos as File objects (once; [] when there are none or in a browser).
+ * Call it when the app starts and on the 'garden:recovered' event (fired on window when one arrives while open).
+ */
+export async function recoveredPhotos() {
+  let urls = [];
+  try { urls = JSON.parse(call('takeRecoveredPhotos') || '[]'); } catch (e) { urls = []; }
+  const out = [];
+  for (const u of Array.isArray(urls) ? urls : []) {
+    if (typeof u !== 'string' || !u.startsWith(location.origin + '/recovered/')) continue;
+    try {
+      const res = await fetch(u);
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      out.push(new File([blob], u.split('/').pop(), { type: blob.type || 'image/jpeg', lastModified: Date.now() }));
+    } catch (e) { console.warn('recovered photo unreadable', e); }
+  }
+  return out;
+}
+if (typeof window !== 'undefined') {
+  window.GardenRecovered = function GardenRecovered() { window.dispatchEvent(new Event('garden:recovered')); return true; };
+}
+
 /* ------------------------------------------------------------------ app version + updates */
 
 /** "0.1.N" from the shell; "dev" in a browser. */
 export function version() { const v = call('version'); return typeof v === 'string' && v ? v : 'dev'; }
-/** Ask the shell to check for an update (token only needed for a private repo). Browser: does nothing. */
-export function checkUpdate(token = '') { call('checkUpdate', token || ''); return isNative(); }
+/**
+ * Ask the shell to check for an update now; the answer comes back through window.GardenUpdate(state, text).
+ *   checkUpdate()        uses the token the phone already has (none is needed: the repo is public)
+ *   checkUpdate('abc')   saves that token first (only for a private repo); checkUpdate('') removes it
+ * Browser: does nothing and returns false.
+ */
+export function checkUpdate(token) {
+  if (token == null) call('checkUpdate', undefined);   // arrives in Kotlin as "undefined": keep the saved token
+  else call('checkUpdate', String(token));
+  return isNative();
+}

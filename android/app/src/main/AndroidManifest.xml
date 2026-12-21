@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Android 8 and 9 only: write photos and backups to the shared Downloads folder (10+ uses MediaStore, no permission) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <queries>
         <intent>
@@ -20,6 +22,9 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.GardenJournal">
+
+        <!-- A private journal: don't send WebView usage metrics -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
         <activity
             android:name=".MainActivity"
@@ -35,11 +40,15 @@
         <!-- Posts a garden reminder when its alarm goes off -->
         <receiver android:name=".ReminderReceiver" android:exported="false" />
 
-        <!-- Puts the stored reminder alarms back after a restart or an app update -->
+        <!-- Puts the stored reminder alarms back after a restart or an app update, and moves them to the
+             new local morning when the clock or time zone changes (all of these may still reach a manifest receiver) -->
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 

@@ -9,6 +9,7 @@ import { photoFileName } from './prints.js';
 import { goBack } from '../app.js';
 
 const cache = urlCache();
+let toggling = false;
 
 function yearOf(d) { return (d || '').slice(0, 4); }
 
@@ -73,6 +74,11 @@ export async function render(root, params) {
     const b = e.target.closest('[data-act]');
     if (!b) { starClick(e); return; }
     const act = b.dataset.act;
+    if (act === 'printed' || act === 'cover') { // a double tap must not toggle twice on stale data
+      if (toggling) return;
+      toggling = true;
+      setTimeout(() => { toggling = false; }, 400);
+    }
     const cur = await store.get('photos', photo.id);
     if (!cur) return;
 

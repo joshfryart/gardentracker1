@@ -182,16 +182,34 @@ export async function deletePhoto(id) {
     }
   });
 }
-/** Delete a plant with its reminders, done log, bloom records and photos. */
+/**
+ * Delete a plant with its reminders, done log, bloom records and photos.
+ * Resolves a snapshot of everything removed; pass it to restore() to undo.
+ */
 export async function deletePlant(id) {
   const db = await open();
-  const [rems, blooms, photos, done] = await Promise.all([all('reminders'), byIndex('blooms', 'plantId', id), byIndex('photos', 'plantId', id), all('done')]);
-  const remIds = rems.filter((r) => r.target && r.target.type === 'plant' && r.target.id === id).map((r) => r.id);
+  const [plant, rems, blooms, photos, done] = await Promise.all([get('plants', id), all('reminders'), byIndex('blooms', 'plantId', id), byIndex('photos', 'plantId', id), all('done')]);
+  const remRows = rems.filter((r) => r.target && r.target.type === 'plant' && r.target.id === id);
+  const remIds = remRows.map((r) => r.id);
+  const doneRows = done.filter((d) => remIds.includes(d.reminderId));
+  const blobRows = (await Promise.all(photos.map((p) => get('blobs', p.id)))).filter(Boolean);
+  const snap = { plants: plant ? [plant] : [], reminders: remRows, done: doneRows, blooms, photos, blobs: blobRows };
   await wipe(db, {
     plants: [id], reminders: remIds, blooms: blooms.map((b) => b.id),
     photos: photos.map((p) => p.id), blobs: photos.map((p) => p.id),
-    done: done.filter((d) => remIds.includes(d.reminderId)).map((d) => d.id),
+    done: doneRows.map((d) => d.id),
   });
+  return snap;
+}
+/** Put back rows exactly as they were (a snapshot from deletePlant), in one transaction. */
+export async function restore(snap) {
+  const names = STORES.filter((s) => Array.isArray(snap && snap[s]) && snap[s].length);
+  if (!names.length) return;
+  const db = await open();
+  const t = db.transaction(names, 'readwrite');
+  for (const s of names) for (const row of snap[s]) t.objectStore(s).put(row);
+  await txDone(t);
+  names.forEach(touched);
 }
 /** Delete a bed and its bed-wide reminders. Its plants are kept and moved to `moveToBedId` (or left with bedId null). */
 export async function deleteBed(id, moveToBedId = null) {
@@ -330,12 +348,23 @@ export async function importAll(obj, { replace = false } = {}) {
   const data = typeof obj === 'string' ? JSON.parse(obj) : obj;
   if (!data || data.app !== 'garden-journal' || !Array.isArray(data.plants)) throw new Error('That file is not a Garden Journal backup.');
   if (Number(data.version) > DB_VERSION) throw new Error('That backup comes from a newer version of the app.');
+  // check every photo before anything is cleared, so a damaged file never leaves a half-restored garden
+  const B64 = /^[A-Za-z0-9+/]*={0,2}$/;
+  const okB64 = (v) => v == null || (typeof v === 'string' && v.length % 4 === 0 && B64.test(v));
+  if (data.blobs != null && !Array.isArray(data.blobs)) throw new Error('That backup is damaged. Nothing was changed.');
+  for (const b of Array.isArray(data.blobs) ? data.blobs : []) {
+    if (b && b.id && !(okB64(b.full) && okB64(b.thumb))) throw new Error('A photo in that backup is damaged, so nothing was changed.');
+  }
   const db = await open();
   const counts = {};
   await batch(async () => {
     if (replace) {
       const t = db.transaction(STORES, 'readwrite');
       for (const s of STORES) if (s !== 'settings') t.objectStore(s).clear();
+      // settings the backup carries start fresh too (else "example loaded" could outlive the example plants);
+      // the update token and last-backup time belong to this phone and stay
+      const st = t.objectStore('settings');
+      st.getAllKeys().onsuccess = (e) => { for (const k of e.target.result) if (!BACKUP_SKIP_SETTINGS.has(k)) st.delete(k); };
       await txDone(t);
     }
     for (const s of DATA_STORES) {
@@ -345,7 +374,8 @@ export async function importAll(obj, { replace = false } = {}) {
       for (const row of rows) {
         if (!row || typeof row !== 'object') continue;
         if (s === 'settings') { if (!row.key || BACKUP_SKIP_SETTINGS.has(row.key)) continue; } else if (!row.id) continue;
-        if (s === 'photos') row.starKey = row.starred ? 1 : 0;
+        if (s === 'photos') { row.starred = !!row.starred; row.printed = !!row.printed; row.starKey = row.starred ? 1 : 0; }
+        if (s === 'blooms' && row.year != null) row.year = Number(row.year); // screens compare years as numbers
         t.objectStore(s).put(row);
         n++;
       }
@@ -456,8 +486,17 @@ export function buildExample(todayStr = today(), existingBeds = []) {
 }
 
 /** Seed the sample garden (4 beds, 10 plants, reminders, three years of bloom records, no photos). No-op if already loaded. */
-export async function loadExample(todayStr = today()) {
-  if (await setting('exampleLoaded', false)) return false;
+let loadingExample = null; // a double tap on "Load example garden" must not seed it twice
+export function loadExample(todayStr = today()) {
+  if (!loadingExample) loadingExample = seedExample(todayStr).finally(() => { loadingExample = null; });
+  return loadingExample;
+}
+async function seedExample(todayStr) {
+  // the flag alone is not enough: if he deleted every example plant by hand, it may come back (minus any leftovers)
+  if (await setting('exampleLoaded', false)) {
+    if ((await all('plants')).some((p) => p.example)) return false;
+    await clearExample();
+  }
   const db = await open();
   const ex = buildExample(todayStr, await all('beds'));
   await batch(async () => {

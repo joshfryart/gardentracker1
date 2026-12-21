@@ -1,0 +1,8 @@
+<resources>
+    <!-- Android 15 draws apps that target it edge to edge and ignores the bar colours. The page does not pad
+         itself for the bars (WebView reports no safe-area insets), so keep the classic layout: bars in kraft and
+         label paper, content between them. Honoured for targetSdk 35; revisit (handle insets) before targeting 36. -->
+    <style name="Theme.GardenJournal" parent="Base.Theme.GardenJournal">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

@@ -1,6 +1,6 @@
 <resources>
     <!-- Potting Bench: kraft paper behind everything, stamp indigo for accents -->
-    <style name="Theme.GardenJournal" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Base.Theme.GardenJournal" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorPrimary">@color/indigo</item>
         <item name="android:colorPrimaryDark">@color/bg</item>
@@ -10,4 +10,5 @@
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
     </style>
+    <style name="Theme.GardenJournal" parent="Base.Theme.GardenJournal" />
 </resources>

@@ -184,6 +184,8 @@ export async function render(root) {
   const alarms = bridge.scheduledAlarms();
   const next = alarms.find((a) => a.at > Date.now());
   const native = bridge.isNative();
+  // 'on' | 'off' | 'unknown'; Android asks at most twice, after that only the phone's settings can turn them on
+  const notify = native && typeof bridge.notifyState === 'function' ? bridge.notifyState() : 'unknown';
   const version = bridge.version();
   const hours = Array.from({ length: 18 }, (_, i) => i + 5); // 5 am to 10 pm
   if (!hours.includes(Number(hour))) hours.unshift(Number(hour));
@@ -228,12 +230,16 @@ export async function render(root) {
       <p class="ui3-set__next">${next
         ? html`Next: <span class="date">${dayDate(new Date(next.at))}</span>, ${next.title}.`
         : 'Nothing due in the next 30 days.'}</p>
-      ${native ? html`<div class="ui3-set__actions"><button type="button" class="btn btn--secondary" data-act="notify">${icon('bell', { size: 'md' })}Allow notifications</button></div>` : ''}
+      ${!native ? '' : notify === 'on'
+        ? html`<p class="meta">Notifications are on.</p>`
+        : notify === 'off'
+          ? html`<p class="meta">Notifications are off for Garden Journal, so reminders can’t show.</p><div class="ui3-set__actions"><button type="button" class="btn btn--secondary" data-act="notify-settings">${icon('bell', { size: 'md' })}Turn on in phone settings</button></div>`
+          : html`<div class="ui3-set__actions"><button type="button" class="btn btn--secondary" data-act="notify">${icon('bell', { size: 'md' })}Allow notifications</button></div>`}
     </section>
 
     <h2 class="section">Example garden</h2>
     <section class="label label--pad ui3-set" aria-label="Example garden">
-      ${example
+      ${example && exPlants
         ? html`<p>The example garden is in the journal: ${exPlants} plants with three years of bloom records and their reminders.</p>
           <p class="meta">Removing it takes out only the example plants and anything added to them. Your own plants and beds stay.</p>
           <div class="ui3-set__actions"><button type="button" class="btn btn--danger" data-act="clear-example">${icon('trash', { size: 'md' })}Remove example garden</button></div>`
@@ -300,6 +306,7 @@ export async function render(root) {
         return;
       }
       case 'notify': bridge.askNotify(); return;
+      case 'notify-settings': if (typeof bridge.openNotifySettings === 'function') bridge.openNotifySettings(); return;
       case 'load-example': {
         await store.loadExample();
         snack('Example garden loaded. Remove it here any time.');
