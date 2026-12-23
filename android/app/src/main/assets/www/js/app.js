@@ -1,6 +1,6 @@
 // Garden Journal — shell: hash router, nav, FAB, header, Back, theme (lead). Guide: FOUNDATION.md.
 //
-// Routes:  #today  #plants  #plant/<id>  #bloom  #prints  #settings  #photo/<id>
+// Routes:  #today  #plants  #plant/<id>  #bloom  #prints  #settings  #photo/<id>  #catalog[/<bedId>]
 // A screen module (js/screens/<name>.js) exports:
 //   export async function render(root, params) { root.innerHTML = html`…`; return { title, fab, … }; }
 
@@ -16,6 +16,7 @@ const ROUTES = {
   prints: { tab: 'prints', root: true, title: 'Print picks' },
   settings: { tab: null, title: 'Settings' },
   photos: { tab: 'plants', title: 'Photos' },
+  catalog: { tab: 'plants', title: 'Pick a plant' },
   photo: { tab: undefined, title: 'Photo' }, // undefined = keep whichever tab was selected
 };
 const HOME = '#today';

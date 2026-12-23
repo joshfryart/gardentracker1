@@ -27,7 +27,7 @@ export async function render(root) {
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
-      if (b.dataset.act === 'add-plant') { const p = await editPlant(null); if (p) navigate(`#plant/${p.id}`); }
+      if (b.dataset.act === 'add-plant') navigate('#catalog');
       if (b.dataset.act === 'example') { b.disabled = true; await store.loadExample(); snack('Example garden loaded. Clear it any time in Settings.'); }
     });
     return { title, fab: null };

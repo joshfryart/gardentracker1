@@ -24,7 +24,7 @@ export async function render(root) {
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
-      if (b.dataset.act === 'add') { const p = await editPlant(null); if (p) navigate(`#plant/${p.id}`); }
+      if (b.dataset.act === 'add') navigate('#catalog');
       if (b.dataset.act === 'example') { b.disabled = true; await store.loadExample(); snack('Example garden loaded. Clear it any time in Settings.'); }
     });
     return { title: 'Plants', fab: { label: 'Add plant', icon: 'plus', onClick: addFlow } };
@@ -127,7 +127,7 @@ export async function render(root) {
       if (r) editReminder({ reminder: r, name: bed ? bed.name : '' });
       return;
     }
-    if (b.dataset.addTo) { const p = await editPlant(null, { bedId: b.dataset.addTo }); if (p) navigate(`#plant/${p.id}`); }
+    if (b.dataset.addTo) navigate(`#catalog/${b.dataset.addTo}`);
   });
 
   return {
@@ -137,7 +137,6 @@ export async function render(root) {
   };
 }
 
-async function addFlow() {
-  const p = await editPlant(null);
-  if (p) navigate(`#plant/${p.id}`);
+function addFlow() {
+  navigate('#catalog');
 }

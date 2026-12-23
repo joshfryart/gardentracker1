@@ -9,6 +9,7 @@ import {
   plantName, reminderTitle, doneWord, relativeDue, KIND,
 } from '../ui.js';
 import * as store from '../store.js';
+import { catalogNotes } from '../catalog.js';
 import * as bridge from '../bridge.js';
 import { navigate, goBack } from '../app.js';
 import { predictSeason } from './predict.js';                                  // UI2: same predictions as the Bloom chart
@@ -186,12 +187,13 @@ const COLOURS = [
 ];
 
 /** Add (no plant) or edit a plant. Resolves the saved plant or null. opts.bedId preselects a bed when adding. */
-export async function editPlant(plant = null, { bedId = null } = {}) {
+export async function editPlant(plant = null, { bedId = null, preset = null } = {}) {
+  const pre = !plant && preset ? preset : null; // a pick from the zone 5b list (catalog.js) fills the blanks
   const [beds, photos] = await Promise.all([store.all('beds'), plant ? store.byIndex('photos', 'plantId', plant.id) : []]);
   const bag = urlBag();
   const cover = plant ? coverOf(plant, photos) : null;
   const coverUrl = cover ? await bag.thumb(cover.id) : null;
-  const colour = (plant?.color || '#C9607E').toUpperCase();
+  const colour = (plant?.color || pre?.color || '#C9607E').toUpperCase();
   const colours = COLOURS.some(([c]) => c === colour) ? COLOURS : [...COLOURS, [colour, 'This plant’s colour']];
   const bed = plant ? plant.bedId : (bedId || beds[0]?.id || '');
   let picked = null, pickedUrl = null;
@@ -199,9 +201,9 @@ export async function editPlant(plant = null, { bedId = null } = {}) {
     const res = await sheet({
       title: plant ? 'Edit plant' : 'Add plant',
       body: html`
-        <label class="field"><span class="field__label">Name</span><input class="input" name="name" value="${plant?.name || ''}" autocomplete="off" autocapitalize="sentences" ${plant ? '' : raw('autofocus')}></label>
+        <label class="field"><span class="field__label">Name</span><input class="input" name="name" value="${plant?.name || pre?.name || ''}" autocomplete="off" autocapitalize="sentences" ${plant || pre ? '' : raw('autofocus')}></label>
         <label class="field"><span class="field__label">Variety</span><input class="input" name="cultivar" value="${plant?.cultivar || ''}" autocomplete="off"><span class="field__hint">Shown in quotes after the name. Leave it empty if you don’t know it.</span></label>
-        <label class="field"><span class="field__label">Latin name</span><input class="input ui1-italic" name="latin" value="${plant?.latin || ''}" autocomplete="off" autocapitalize="none"></label>
+        <label class="field"><span class="field__label">Latin name</span><input class="input ui1-italic" name="latin" value="${plant?.latin || pre?.latin || ''}" autocomplete="off" autocapitalize="none"></label>
         <div class="field-row">
           <label class="field"><span class="field__label">Bed</span>
             <select class="input" name="bedId">${beds.map((b) => html`<option value="${b.id}" ${b.id === bed ? raw('selected') : ''}>${b.name}</option>`)}<option value="" ${!bed ? raw('selected') : ''}>No bed</option></select></label>
@@ -215,7 +217,11 @@ export async function editPlant(plant = null, { bedId = null } = {}) {
             <span class="ui1-photo-field__thumb" data-preview>${thumbHtml(coverUrl, plant || { color: colour })}</span>
             <label class="btn btn--secondary ui1-photo-field__btn">${icon('camera', { size: 'md' })}<span data-photo-label>${coverUrl ? 'Change photo' : 'Choose photo'}</span><input class="sr-only" type="file" accept="image/*" name="photo"></label>
           </div></div>
-        <label class="field"><span class="field__label">Care notes</span><textarea class="input" name="notes" rows="4" placeholder="When to thin it, where the light is best, what eats it.">${plant?.notes || ''}</textarea></label>`,
+        <label class="field"><span class="field__label">Care notes</span><textarea class="input" name="notes" rows="4" placeholder="When to thin it, where the light is best, what eats it.">${plant?.notes || (pre ? catalogNotes(pre) : '')}</textarea></label>
+        ${pre ? html`<fieldset class="field ui1-fieldset"><legend class="field__label">Care reminders</legend>
+          <label class="check"><input type="checkbox" name="water" checked><span>Water every ${pre.waterDays} days</span></label>
+          ${pre.feedDays ? html`<label class="check"><input type="checkbox" name="feed" checked><span>Feed every ${pre.feedDays} days</span></label>` : ''}
+          <span class="field__hint">You can change how often on its page.</span></fieldset>` : ''}`,
       actions: [
         { label: 'Cancel', value: null },
         {
@@ -251,8 +257,14 @@ export async function editPlant(plant = null, { bedId = null } = {}) {
       ...(plant || { coverPhotoId: null }),
       name: d.name.trim(), cultivar: d.cultivar.trim(), latin: d.latin.trim(), planted: d.planted.trim(),
       bedId: d.bedId || null, notes: d.notes.trim(), color: d.color || colour,
+      ...(pre ? { catalogId: pre.id } : {}),
     };
     const saved = await store.put('plants', rec);
+    if (pre) {
+      const target = { type: 'plant', id: saved.id };
+      if (d.water) await store.put('reminders', store.newReminder({ kind: 'water', target, everyDays: pre.waterDays }));
+      if (d.feed && pre.feedDays) await store.put('reminders', store.newReminder({ kind: 'feed', target, everyDays: pre.feedDays }));
+    }
     if (picked) {
       try { await savePhoto(saved.id, picked, { cover: true }); } catch (e) { snack(e.message); }
     }
